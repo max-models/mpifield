@@ -70,6 +70,7 @@ from mpifield.kernels.scatter_linear_3d import kernel as scatter_linear_3d
 from mpifield.kernels.scatter_quadratic_1d import kernel as scatter_quadratic_1d
 from mpifield.kernels.scatter_quadratic_2d import kernel as scatter_quadratic_2d
 from mpifield.kernels.scatter_quadratic_3d import kernel as scatter_quadratic_3d
+from mpifield.kernels.scatter_rows_2d import kernel as scatter_rows_2d
 from mpifield.kernels.scatter_rows_3d import kernel as scatter_rows_3d
 from mpifield.kernels.scatter_spline_1d import kernel as scatter_spline_1d
 from mpifield.kernels.scatter_spline_2d import kernel as scatter_spline_2d
@@ -295,6 +296,33 @@ def _scatter_linear_1d(
             )
 
 
+def _scatter_linear_2d(
+    positions: Array, values: Array, field: Array, *geometry: float | int
+) -> None:
+    """LINEAR's 2D deposit: the compiled kernel on the grid.
+
+    One component of a C-contiguous field on the host goes to ``scatter_rows_2d`` when its
+    C version is built (the markers' rows contiguous, no periodic branch in the cell),
+    otherwise to ``scatter_linear_2d``.
+    """
+    if (
+        type(field) is np.ndarray
+        and type(positions) is np.ndarray
+        and field.shape[-1] == 1
+        and values.shape[0] == 1
+        and field.flags.c_contiguous
+        and scatter_rows_2d.selected() == "c"
+    ):
+        scatter_rows_2d(
+            *(np.ascontiguousarray(row) for row in positions),
+            np.ascontiguousarray(values[0]),
+            field.reshape(-1),
+            *geometry,
+        )
+        return
+    scatter_linear_2d(positions, values, field, *geometry)
+
+
 def _rows(field: Array) -> Array:
     """``field`` ``(nx, ny, nz, ncomp)`` as the rows ``(nx * ny * nz, ncomp)`` of the 3D kernels."""
     if not field.flags.c_contiguous:
@@ -341,7 +369,7 @@ def _gather_linear_3d(
 #: weight clamped to [0, 1]; on a periodic one it wraps.
 LINEAR = Weighting(
     "linear",
-    scatter={1: _scatter_linear_1d, 2: scatter_linear_2d, 3: _scatter_linear_3d},
+    scatter={1: _scatter_linear_1d, 2: _scatter_linear_2d, 3: _scatter_linear_3d},
     gather={1: gather_linear_1d, 2: gather_linear_2d, 3: _gather_linear_3d},
     halo=1,
     degree=1,

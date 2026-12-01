@@ -21,6 +21,11 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `scatter_rows_2d`, a host-only kernel (C, Pyccel and NumPy versions): the one-component 2D
+  linear deposit on contiguous rows of the positions, as `scatter_rows_3d`. `LINEAR` takes it
+  for a C-contiguous NumPy field when its C version is built, and `scatter_linear_2d`
+  otherwise: 8-10 to 4.5-5 ns per marker on one core (1M markers on a 128 x 128 grid, sorted
+  by cell or not), the same result on one thread.
 - `scatter_rows_3d`, a host-only kernel (C, Pyccel and NumPy versions): the one-component 3D
   linear deposit on contiguous rows of the positions. `LINEAR` takes it for NumPy arrays when
   its C version is built (cunumpy's C host kernels), and `scatter_linear_3d` otherwise: about
