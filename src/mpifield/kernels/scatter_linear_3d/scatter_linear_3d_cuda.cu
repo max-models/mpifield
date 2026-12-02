@@ -6,6 +6,12 @@
 // adds.  field is the grid (nx, ny, nz, components) reshaped to
 // (nx * ny * nz, components), as in gather_linear_3d: cell (i, j, k) is row
 // (i * ny + j) * nz + k.
+//
+// The lanes of a warp that share a cell (markers stored in cell order, or just
+// clustered, make that most of them) add their contributions with warp shuffles, and
+// the first of them adds the sum to the field: one set of atomics per cell and warp
+// instead of per marker.  A marker whose values are all zero deposits nothing and its
+// position is not read (a dead marker may have any position).
 
 #include "cunumpy/array_view.cuh"
 #include "cunumpy/atomic.cuh"
@@ -29,25 +35,57 @@ void scatter_linear_3d(
     int periodic_y,
     int periodic_z
 ) {
+    // no early return: every lane of the warp takes part in the warp operations
     const long long marker = blockDim.x * (long long)blockIdx.x + threadIdx.x;
-    if (marker >= positions.shape[1]) return;
-    int i[2], j[2], k[2];
-    double fx, fy, fz;
-    mpifield_linear_cell((positions(0, marker) - lower_x) / cell_size_x, num_x,
-                       periodic_x, &i[0], &i[1], &fx);
-    mpifield_linear_cell((positions(1, marker) - lower_y) / cell_size_y, num_y,
-                       periodic_y, &j[0], &j[1], &fy);
-    mpifield_linear_cell((positions(2, marker) - lower_z) / cell_size_z, num_z,
-                       periodic_z, &k[0], &k[1], &fz);
-    const double wx[2] = {1.0 - fx, fx};
-    const double wy[2] = {1.0 - fy, fy};
-    const double wz[2] = {1.0 - fz, fz};
-    for (int a = 0; a < 2; ++a)
-        for (int b = 0; b < 2; ++b)
-            for (int d = 0; d < 2; ++d) {
-                const long long row = ((long long)i[a] * num_y + j[b]) * num_z + k[d];
-                const double weight = wx[a] * wy[b] * wz[d];
-                for (long long c = 0; c < values.shape[0]; ++c)
-                    cunumpy_atomic_add(&field(row, c), weight * values(c, marker));
+    const long long num_components = values.shape[0];
+    bool alive = false;
+    if (marker < positions.shape[1]) {
+        for (long long c = 0; c < num_components; ++c) alive |= values(c, marker) != 0.0;
+    }
+    int i[2] = {0, 0}, j[2] = {0, 0}, k[2] = {0, 0};
+    double weight[8] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    long long cell = -1;  // the same cell, the same eight nodes
+    if (alive) {
+        double fx, fy, fz;
+        mpifield_linear_cell((positions(0, marker) - lower_x) / cell_size_x, num_x,
+                             periodic_x, &i[0], &i[1], &fx);
+        mpifield_linear_cell((positions(1, marker) - lower_y) / cell_size_y, num_y,
+                             periodic_y, &j[0], &j[1], &fy);
+        mpifield_linear_cell((positions(2, marker) - lower_z) / cell_size_z, num_z,
+                             periodic_z, &k[0], &k[1], &fz);
+        const double wx[2] = {1.0 - fx, fx};
+        const double wy[2] = {1.0 - fy, fy};
+        const double wz[2] = {1.0 - fz, fz};
+        for (int a = 0; a < 2; ++a)
+            for (int b = 0; b < 2; ++b)
+                for (int d = 0; d < 2; ++d) weight[4 * a + 2 * b + d] = wx[a] * wy[b] * wz[d];
+        cell = ((long long)i[0] * num_y + j[0]) * num_z + k[0];
+    }
+    const unsigned group = __match_any_sync(0xffffffffu, (unsigned long long)cell);
+    const int lane = threadIdx.x & 31;
+    const bool leader = (__ffs(group) - 1) == lane;
+    for (long long c = 0; c < num_components; ++c) {
+        const double value = alive ? values(c, marker) : 0.0;
+        double own[8], sum[8];
+        for (int n = 0; n < 8; ++n) own[n] = weight[n] * value;
+        if (group == 0xffffffffu) {  // the whole warp in one cell: a butterfly sum (uniform)
+            for (int n = 0; n < 8; ++n) sum[n] = own[n];
+            for (int offset = 16; offset > 0; offset >>= 1)
+                for (int n = 0; n < 8; ++n) sum[n] += __shfl_xor_sync(group, sum[n], offset);
+        } else {
+            for (int n = 0; n < 8; ++n) sum[n] = 0.0;
+            for (unsigned rest = group; rest; rest &= rest - 1) {
+                const int source = __ffs(rest) - 1;
+                for (int n = 0; n < 8; ++n) sum[n] += __shfl_sync(group, own[n], source);
             }
+        }
+        if (leader && cell >= 0) {
+            for (int a = 0; a < 2; ++a)
+                for (int b = 0; b < 2; ++b)
+                    for (int d = 0; d < 2; ++d) {
+                        const long long row = ((long long)i[a] * num_y + j[b]) * num_z + k[d];
+                        cunumpy_atomic_add(&field(row, c), sum[4 * a + 2 * b + d]);
+                    }
+        }
+    }
 }
