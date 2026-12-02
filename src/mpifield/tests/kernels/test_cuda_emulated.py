@@ -48,6 +48,11 @@ inline unsigned long long atomicAdd(unsigned long long* p, unsigned long long v)
 inline double __longlong_as_double(long long) { return 0; }
 inline long long __double_as_longlong(double) { return 0; }
 inline unsigned long long atomicCAS(unsigned long long* p, unsigned long long compare, unsigned long long v) { unsigned long long o = *p; if (o == compare) *p = v; return o; }
+// warp operations: every emulated thread is a warp of its own (a group of one lane)
+inline unsigned __match_any_sync(unsigned, unsigned long long) { return 1u << (threadIdx.x & 31); }
+inline double __shfl_sync(unsigned, double v, int) { return v; }
+inline double __shfl_xor_sync(unsigned, double v, int) { return v; }
+inline int __ffs(unsigned v) { return __builtin_ffs((int)v); }
 """
 
 
