@@ -209,6 +209,8 @@ class Weighting:
             xp.kernels.as_kernel_array, like=field, dtype=float, strided=True
         )
         positions = convert(positions)
+        if positions.shape[-1] == 0:  # no markers: nothing to deposit
+            return
         values = convert(values).reshape(-1, positions.shape[-1])
         with xp.kernels.kernel_output(field, like=field, dtype=float) as buffer:
             kernel(positions, values, buffer, *grid.geometry)
