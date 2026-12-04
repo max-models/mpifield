@@ -14,6 +14,9 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The wheel ships the C kernels (`scatter_linear_1d`, `scatter_rows_2d`, `scatter_rows_3d`):
+  an installed (not editable) mpifield had none of the `*_c.c` files and ran the Pyccel
+  versions.
 - The threaded 2D and 3D linear deposits (`scatter_linear_2d`, `scatter_linear_3d`, more markers
   than `MIN_PARALLEL_MARKERS` on several OpenMP threads) skip a NaN or infinite position when
   they find the x-planes of each thread's markers. Such a marker (a zero value, which deposits
