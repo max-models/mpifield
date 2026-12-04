@@ -67,7 +67,7 @@ mpifield = "mpifield"
 
 [tool.setuptools]
 package-data."*" = [ "py.typed" ]
-package-data.mpifield = [ "kernels/*.cuh", "kernels/*/*.cu" ]
+package-data.mpifield = [ "kernels/*.h", "kernels/*.cuh", "kernels/*/*_c.c", "kernels/*/*.cu" ]
 packages.find.where = [ "src" ]
 
 [tool.ruff]
