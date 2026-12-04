@@ -4,7 +4,9 @@
  * each thread deposits a contiguous share of them into its own zeroed grid and the grids
  * are summed into the field (no atomics; the order of the sum, hence the last bits,
  * depends on the number of threads). Indices are clamped as integers and the operations
- * are those of the Pyccel version (a build with -march=native fuses multiply-adds).
+ * are those of the Pyccel version, but for the weights of the two nodes along y, which
+ * share one factor: gx * (gy * v) instead of gx * gy * v (round-off; a build with
+ * -march=native fuses multiply-adds too).
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -33,6 +35,17 @@ static inline double fraction(double rel, int64_t left) {
     return f < 0.0 ? 0.0 : (f > 1.0 ? 1.0 : f);
 }
 
+/* Two neighbouring nodes along y in one 16-byte add (SSE2 on x86, NEON on Arm): half
+ * the loads and stores of the scalar adds. */
+typedef double pair_t __attribute__((vector_size(16)));
+
+static inline void add_pair(double *node, pair_t add) {
+    pair_t sum;
+    __builtin_memcpy(&sum, node, sizeof sum);
+    sum += add;
+    __builtin_memcpy(node, &sum, sizeof sum);
+}
+
 static void deposit(int64_t first, int64_t last, const double *restrict px,
                     const double *restrict py, const double *restrict values,
                     double *restrict field, double lower_x, double lower_y, double ix,
@@ -52,10 +65,17 @@ static void deposit(int64_t first, int64_t last, const double *restrict px,
         const int64_t jr = right_of(jl, num_y);
         const double gx = 1.0 - fx, gy = 1.0 - fy;
         const int64_t rl = il * num_y, rr = ir * num_y;
-        field[rl + jl] += gx * gy * v;
-        field[rr + jl] += fx * gy * v;
-        field[rl + jr] += gx * fy * v;
-        field[rr + jr] += fx * fy * v;
+        if (jr == jl + 1) {
+            const pair_t along = {gy * v, fy * v};
+            add_pair(field + rl + jl, gx * along);
+            add_pair(field + rr + jl, fx * along);
+        } else {
+            /* the periodic wrap along y: the upper node is the first one */
+            field[rl + jl] += gx * gy * v;
+            field[rr + jl] += fx * gy * v;
+            field[rl + jr] += gx * fy * v;
+            field[rr + jr] += fx * fy * v;
+        }
     }
 }
 

@@ -4,7 +4,9 @@
  * each thread deposits a contiguous share of them into its own zeroed grid and the grids
  * are summed into the field (no atomics; the order of the sum, hence the last bits,
  * depends on the number of threads). Indices are clamped as integers and the operations
- * are those of the Pyccel version (a build with -march=native fuses multiply-adds).
+ * are those of the Pyccel version, but for the weights of the two nodes along z, which
+ * share one factor: w * (gz * v) instead of w * gz * v (round-off; a build with
+ * -march=native fuses multiply-adds too).
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -31,6 +33,17 @@ static inline int64_t right_of(int64_t left, int64_t num) {
 static inline double fraction(double rel, int64_t left) {
     const double f = rel - (double)left;
     return f < 0.0 ? 0.0 : (f > 1.0 ? 1.0 : f);
+}
+
+/* Two neighbouring nodes along z in one 16-byte add (SSE2 on x86, NEON on Arm): half
+ * the loads and stores of the scalar adds, and half the products. */
+typedef double pair_t __attribute__((vector_size(16)));
+
+static inline void add_pair(double *node, pair_t add) {
+    pair_t sum;
+    __builtin_memcpy(&sum, node, sizeof sum);
+    sum += add;
+    __builtin_memcpy(node, &sum, sizeof sum);
 }
 
 static void deposit(int64_t first, int64_t last, const double *restrict px,
@@ -61,14 +74,23 @@ static void deposit(int64_t first, int64_t last, const double *restrict px,
         const double w00 = gx * gy, w01 = gx * fy, w10 = fx * gy, w11 = fx * fy;
         const int64_t r00 = (il * num_y + jl) * num_z, r01 = (il * num_y + jr) * num_z;
         const int64_t r10 = (ir * num_y + jl) * num_z, r11 = (ir * num_y + jr) * num_z;
-        field[r00 + kl] += w00 * gz * v;
-        field[r00 + kr] += w00 * fz * v;
-        field[r01 + kl] += w01 * gz * v;
-        field[r01 + kr] += w01 * fz * v;
-        field[r10 + kl] += w10 * gz * v;
-        field[r10 + kr] += w10 * fz * v;
-        field[r11 + kl] += w11 * gz * v;
-        field[r11 + kr] += w11 * fz * v;
+        if (kr == kl + 1) {
+            const pair_t along = {gz * v, fz * v};
+            add_pair(field + r00 + kl, w00 * along);
+            add_pair(field + r01 + kl, w01 * along);
+            add_pair(field + r10 + kl, w10 * along);
+            add_pair(field + r11 + kl, w11 * along);
+        } else {
+            /* the periodic wrap along z: the upper node is the first one */
+            field[r00 + kl] += w00 * gz * v;
+            field[r00 + kr] += w00 * fz * v;
+            field[r01 + kl] += w01 * gz * v;
+            field[r01 + kr] += w01 * fz * v;
+            field[r10 + kl] += w10 * gz * v;
+            field[r10 + kr] += w10 * fz * v;
+            field[r11 + kl] += w11 * gz * v;
+            field[r11 + kr] += w11 * fz * v;
+        }
     }
 }
 
