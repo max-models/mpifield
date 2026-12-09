@@ -40,6 +40,7 @@ static dim3_ threadIdx, blockDim, blockIdx, gridDim;
 #define __shared__
 inline void __syncthreads() {} // every emulated block has one thread
 double block_field[6144];
+double block_memory[6144];
 inline double atomicAdd(double* p, double v) { double o = *p; *p += v; return o; }
 inline float atomicAdd(float* p, float v) { float o = *p; *p += v; return o; }
 inline int atomicAdd(int* p, int v) { int o = *p; *p += v; return o; }

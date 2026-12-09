@@ -30,4 +30,26 @@ __device__ __forceinline__ void mpifield_linear_cell(
     *fraction = f;
 }
 
+// The same in float, for float32 markers.
+__device__ __forceinline__ void mpifield_linear_cell(
+    float rel, int num, int periodic, int* left, int* right, float* fraction
+) {
+    int l;
+    if (periodic) {
+        rel = rel - num * floorf(rel / num);
+        l = ((int)rel) % num;
+        *right = (l + 1) % num;
+    } else {
+        l = rel >= 0.0f ? (int)rel : -1;
+        if (l < 0) l = 0;
+        if (l > num - 2) l = num - 2;
+        *right = l + 1;
+    }
+    *left = l;
+    float f = rel - l;
+    if (f < 0.0f) f = 0.0f;
+    if (f > 1.0f) f = 1.0f;
+    *fraction = f;
+}
+
 #endif  // MPIFIELD_KERNELS_LINEAR_CELL_CUH

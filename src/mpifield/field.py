@@ -60,6 +60,14 @@ def _periodic_flags(periodic: object, ndim: int) -> tuple[bool, ...]:
     )
 
 
+def _marker_dtype(array: Array) -> type:
+    """float32 for a float32 marker array, which the kernels take as it is; else float.
+
+    The weightings convert the markers again for a kernel without a float32 instance.
+    """
+    return np.float32 if getattr(array, "dtype", None) == np.float32 else float
+
+
 class Field(Grid):
     """A field on the nodes of a uniform grid, split over MPI ranks.
 
@@ -999,7 +1007,7 @@ class Field(Grid):
     # Gather and scatter ------------------------------------------------------#
 
     def _marker_positions(self, positions: Array | float) -> Array:
-        """Return ``positions`` as a ``(ndim, N)`` float array.
+        """Return ``positions`` as a ``(ndim, N)`` float array (float32 kept).
 
         A float (1-D fields) or a 1-D array of length ``ndim`` is one point; a
         1-D array is otherwise ``N`` points of a 1-D field.
@@ -1012,7 +1020,7 @@ class Field(Grid):
             return xp.array([[positions]], dtype=float)
 
         if isinstance(positions, (list, tuple, np.ndarray)) or xp.is_gpu(positions):
-            positions = xp.asarray(positions, dtype=float)
+            positions = xp.asarray(positions, dtype=_marker_dtype(positions))
             if positions.ndim == 1:
                 if self.ndim == 1:
                     return positions.reshape((1, -1))  # (1, N)
@@ -1037,7 +1045,7 @@ class Field(Grid):
         )
 
     def _marker_values(self, values: Array | float, num_positions: int) -> Array:
-        """Return ``values`` as a ``(num_components, N)`` float array.
+        """Return ``values`` as a ``(num_components, N)`` float array (float32 kept).
 
         A number is the same value for every marker and component; a 1-D array is
         ``N`` values of a scalar field, or the components of one marker.
@@ -1050,7 +1058,7 @@ class Field(Grid):
                 f"type={type(values)}, "
                 f"shape={getattr(values, 'shape', 'N/A')}",
             )
-        values = xp.asarray(values, dtype=float)
+        values = xp.asarray(values, dtype=_marker_dtype(values))
         if values.ndim == 1:
             if values.shape[0] == num_positions:
                 values = values.reshape((1, num_positions))

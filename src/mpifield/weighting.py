@@ -98,6 +98,49 @@ def _check_clamps(weighting: Any, grid: BlockGrid) -> None:
         )
 
 
+def _scatter_linear_1d(
+    positions: Array,
+    values: Array,
+    field: Array,
+    lower_x: float,
+    cell_size_x: float,
+    num_x: int,
+    periodic_x: int,
+) -> None:
+    """LINEAR's 1D deposit: the compiled kernel, one component at a time.
+
+    On the GPU each block deposits into a copy of the grid in shared memory when
+    it fits, reusing it for about four markers per thread (fewer grid
+    initializations and global atomics); otherwise the NumPy version runs on the
+    CuPy arrays.
+    """
+    args = (lower_x, cell_size_x, num_x, periodic_x)
+    gpu = xp.is_gpu(field)
+    if gpu and not xp.cuda.shared_memory_fits(num_x):
+        for component in range(field.shape[1]):
+            scatter_linear_1d_numpy(
+                positions[0], values[component], field[:, component], *args
+            )
+        return
+    launch = {"n_threads": (positions.shape[1] + 3) // 4} if gpu else {}
+    for component in range(field.shape[1]):
+        with xp.kernels.kernel_output(
+            field[:, component], like=field, dtype=float, strided=True
+        ) as column:
+            scatter_linear_1d(
+                positions[0],
+                values[component],
+                column,
+                *args,
+                shared_mem=8 * num_x,
+                **launch,
+            )
+
+
+#: The deposits that take float32 markers as well as float64 ones.
+_FLOAT32_SCATTERS = frozenset({_scatter_linear_1d})
+
+
 @method(
     equations={
         r"adjoint": r"\sum_i q_i\, g(\mathbf x_i) = \sum_i q_i \sum_{\mathbf k} W_{\mathbf k}(\mathbf x_i)\, G_{\mathbf k} = \sum_{\mathbf k} G_{\mathbf k}\, \rho_{\mathbf k}",
@@ -205,8 +248,17 @@ class Weighting:
         """
         _check_clamps(self, grid)
         kernel = self.scatter_kernel(len(grid.periodic))
+        # float32 markers stay float32 for a kernel that takes them (no copy), the
+        # others get float64 copies; the field is float64 either way
+        dtype = (
+            np.float32
+            if kernel in _FLOAT32_SCATTERS
+            and getattr(positions, "dtype", None) == np.float32
+            and getattr(values, "dtype", None) == np.float32
+            else float
+        )
         convert = partial(
-            xp.kernels.as_kernel_array, like=field, dtype=float, strided=True
+            xp.kernels.as_kernel_array, like=field, dtype=dtype, strided=True
         )
         positions = convert(positions)
         if positions.shape[-1] == 0:  # no markers: nothing to deposit
@@ -257,45 +309,6 @@ class Weighting:
         dims = sorted(set(self.scatter) | set(self.gather))
         degree = "" if self.degree is None else f", degree={self.degree}"
         return f"Weighting({self.name!r}, ndim={tuple(dims)}, halo={self.halo}{degree})"
-
-
-def _scatter_linear_1d(
-    positions: Array,
-    values: Array,
-    field: Array,
-    lower_x: float,
-    cell_size_x: float,
-    num_x: int,
-    periodic_x: int,
-) -> None:
-    """LINEAR's 1D deposit: the compiled kernel, one component at a time.
-
-    On the GPU each block deposits into a copy of the grid in shared memory when
-    it fits, reusing it for about four markers per thread (fewer grid
-    initializations and global atomics); otherwise the NumPy version runs on the
-    CuPy arrays.
-    """
-    args = (lower_x, cell_size_x, num_x, periodic_x)
-    gpu = xp.is_gpu(field)
-    if gpu and not xp.cuda.shared_memory_fits(num_x):
-        for component in range(field.shape[1]):
-            scatter_linear_1d_numpy(
-                positions[0], values[component], field[:, component], *args
-            )
-        return
-    launch = {"n_threads": (positions.shape[1] + 3) // 4} if gpu else {}
-    for component in range(field.shape[1]):
-        with xp.kernels.kernel_output(
-            field[:, component], like=field, dtype=float, strided=True
-        ) as column:
-            scatter_linear_1d(
-                positions[0],
-                values[component],
-                column,
-                *args,
-                shared_mem=8 * num_x,
-                **launch,
-            )
 
 
 def _scatter_linear_2d(

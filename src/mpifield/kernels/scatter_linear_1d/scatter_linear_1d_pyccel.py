@@ -10,6 +10,8 @@ the result is reproducible for a given number of threads (the summation order, h
 the last bits, differs from the serial one). Few markers are deposited serially.
 """
 
+from typing import TypeVar
+
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
 
@@ -20,13 +22,16 @@ from mpifield.kernels.linear_cell_pyccel import (
     right_node,
 )
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
 # Fewest markers worth the per-thread grid copies.
 MIN_PARALLEL_MARKERS = 20000
 
 
 def _scatter_chunk_1d(
-    positions: "float[:]",
-    values: "float[:]",
+    positions: "S[:]",  # noqa: F821
+    values: "S[:]",  # noqa: F821
     buffer: "float[:]",
     offset: int,
     first: int,
@@ -42,21 +47,22 @@ def _scatter_chunk_1d(
     for marker in range(first, last):
         # a zero-weight marker (a dead one left in storage) deposits nothing,
         # whatever its position
-        if values[marker] == 0.0:
+        value = float(values[marker])
+        if value == 0.0:
             continue
-        relative_x = (positions[marker] - lower_x) / cell_size
+        relative_x = (float(positions[marker]) - lower_x) / cell_size
         if periodic_x == 1:
             relative_x = periodic_position(relative_x, num_gridpoints)
         left = left_node(relative_x, num_gridpoints, periodic_x)
         right = right_node(left, num_gridpoints, periodic_x)
         fraction = cell_fraction(relative_x, left)
-        buffer[offset + left] += (1.0 - fraction) * values[marker]
-        buffer[offset + right] += fraction * values[marker]
+        buffer[offset + left] += (1.0 - fraction) * value
+        buffer[offset + right] += fraction * value
 
 
 def scatter_linear_1d(
-    positions: "float[:]",
-    values: "float[:]",
+    positions: "S[:]",  # noqa: F821
+    values: "S[:]",  # noqa: F821
     field: "float[:]",
     lower_x: float,
     cell_size: float,

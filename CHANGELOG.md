@@ -7,6 +7,16 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `scatter_linear_1d` takes float32 markers too (positions and values, one element type;
+  the field stays float64). The Pyccel and C versions convert each load to double, so a
+  float32 marker deposits exactly what its float64 value does. The CUDA version is a
+  template over the markers' type: the float instance computes the cell and sums each
+  block's grid in float shared memory, about 1e-7 relative, then adds it to the double
+  field; 30M markers deposit in 0.63 ms instead of 3.87 ms (RTX PRO 4000 Blackwell laptop).
+  The float64 deposit is unchanged. `Weighting.scatter_block` and `Field.scatter` keep
+  float32 markers as they are for this kernel (no float64 copy); the other deposits still
+  get float64 copies.
+
 - A C version of `scatter_linear_1d` (cunumpy's C host kernels, taken for C-contiguous
   arrays): the same field as the Pyccel version to round-off, 4.5 to 3.4 ns per marker on a
   periodic axis and 3.0 to 2.8 ns on a bounded one (one core, 0.5M markers); on several
