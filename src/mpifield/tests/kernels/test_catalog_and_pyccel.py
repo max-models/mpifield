@@ -62,9 +62,14 @@ def test_each_folder_declares_one_kernel_for_both_backends(name):
     assert kernel.dispatch == "arrays"  # NumPy arrays -> Pyccel, CuPy -> CUDA
     # Pyccel, NumPy and CUDA take the same parameters, in the same order
     kernel.check_signature()
-    assert kernel.host_parameters() == [
-        param.name for param in kernel.cuda_kernel.signature
-    ]
+    cuda = kernel.cuda_kernel
+    # a template over the element type (scatter_linear_1d) names its parameters
+    names = (
+        list(cuda.parameter_names)
+        if hasattr(cuda, "parameter_names")
+        else [param.name for param in cuda.signature]
+    )
+    assert kernel.host_parameters() == names
 
 
 def test_metal_kernel_rejects_unknown_names():

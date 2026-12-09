@@ -23,71 +23,88 @@
 /* MIN_PARALLEL_MARKERS of the Pyccel version */
 #define MIN_PARALLEL 20000
 
-static void deposit(int64_t first, int64_t last, const double *restrict positions,
-                    const double *restrict values, double *restrict grid, double lower_x,
-                    double cell_size, int64_t num, int64_t periodic) {
-    const double n = (double)num;
-    for (int64_t m = first; m < last; ++m) {
-        const double value = values[m];
-        if (value == 0.0) continue; /* a dead marker, whatever its position */
-        double rel = (positions[m] - lower_x) / cell_size;
-        int64_t left, right;
-        if (periodic == 1) {
-            /* mpifield's periodic_position, left_node and right_node */
-            if (!(rel >= 0.0 && rel < n)) rel = rel - n * floor(rel / n);
-            left = (int64_t)rel >= num ? num - 1 : (int64_t)rel;
-            right = left + 1 == num ? 0 : left + 1;
-        } else {
-            const int64_t i = rel >= 0.0 ? (int64_t)rel : 0;
-            left = i > num - 2 ? num - 2 : i;
-            right = left + 1;
-        }
-        const double d = rel - (double)left;
-        const double fraction = d < 0.0 ? 0.0 : (d > 1.0 ? 1.0 : d);
-        grid[left] += (1.0 - fraction) * value;
-        grid[right] += fraction * value;
-    }
+/* the OpenMP thread count and number, 1 and 0 without OpenMP */
+static int scatter_threads(void) {
+#ifdef _OPENMP
+    return omp_get_max_threads();
+#else
+    return 1;
+#endif
 }
 
-void scatter_linear_1d(double *positions, const int64_t *positions_shape, double *values,
-                       const int64_t *values_shape, double *field,
-                       const int64_t *field_shape, double lower_x, double cell_size,
-                       int64_t num_gridpoints, int64_t periodic_x) {
-    (void)values_shape;
-    const int64_t n = positions_shape[0], nodes = field_shape[0];
-    int threads = 1;
+static int scatter_thread(void) {
 #ifdef _OPENMP
-    threads = omp_get_max_threads();
+    return omp_get_thread_num();
+#else
+    return 0;
 #endif
-    if (threads == 1 || n < MIN_PARALLEL || n < nodes) {
-        deposit(0, n, positions, values, field, lower_x, cell_size, num_gridpoints,
-                periodic_x);
-        return;
-    }
-    double *grids = calloc((size_t)threads * (size_t)num_gridpoints, sizeof(double));
-    if (grids == NULL) {
-        deposit(0, n, positions, values, field, lower_x, cell_size, num_gridpoints,
-                periodic_x);
-        return;
-    }
-    const int64_t share = (n + threads - 1) / threads;
-    #pragma omp parallel num_threads(threads)
-    {
-        int t = 0;
-#ifdef _OPENMP
-        t = omp_get_thread_num();
-#endif
-        const int64_t first = t * share < n ? t * share : n;
-        const int64_t last = first + share < n ? first + share : n;
-        deposit(first, last, positions, values, grids + (size_t)t * num_gridpoints,
-                lower_x, cell_size, num_gridpoints, periodic_x);
-        #pragma omp barrier
-        #pragma omp for schedule(static)
-        for (int64_t node = 0; node < nodes; ++node) {
-            double total = 0.0;
-            for (int k = 0; k < threads; ++k) total += grids[(size_t)k * num_gridpoints + node];
-            field[node] += total;
-        }
-    }
-    free(grids);
 }
+
+/* One instance per element type of the markers (positions and values): the field
+ * and the arithmetic are double in both, so the float64 instance is the original. */
+#define SCATTER_LINEAR_1D(SUFFIX, REAL) \
+static void deposit_##SUFFIX(int64_t first, int64_t last, const REAL *restrict positions, \
+                    const REAL *restrict values, double *restrict grid, double lower_x, \
+                    double cell_size, int64_t num, int64_t periodic) {                  \
+    const double n = (double)num;                                                       \
+    for (int64_t m = first; m < last; ++m) {                                            \
+        const double value = (double)values[m];                                         \
+        if (value == 0.0) continue; /* a dead marker, whatever its position */          \
+        double rel = ((double)positions[m] - lower_x) / cell_size;                      \
+        int64_t left, right;                                                            \
+        if (periodic == 1) {                                                            \
+            /* mpifield's periodic_position, left_node and right_node */                \
+            if (!(rel >= 0.0 && rel < n)) rel = rel - n * floor(rel / n);               \
+            left = (int64_t)rel >= num ? num - 1 : (int64_t)rel;                        \
+            right = left + 1 == num ? 0 : left + 1;                                     \
+        } else {                                                                        \
+            const int64_t i = rel >= 0.0 ? (int64_t)rel : 0;                            \
+            left = i > num - 2 ? num - 2 : i;                                           \
+            right = left + 1;                                                           \
+        }                                                                               \
+        const double d = rel - (double)left;                                            \
+        const double fraction = d < 0.0 ? 0.0 : (d > 1.0 ? 1.0 : d);                    \
+        grid[left] += (1.0 - fraction) * value;                                         \
+        grid[right] += fraction * value;                                                \
+    }                                                                                   \
+}                                                                                       \
+                                                                                        \
+void scatter_linear_1d_##SUFFIX(REAL *positions, const int64_t *positions_shape, REAL *values, \
+                       const int64_t *values_shape, double *field,                      \
+                       const int64_t *field_shape, double lower_x, double cell_size,    \
+                       int64_t num_gridpoints, int64_t periodic_x) {                    \
+    (void)values_shape;                                                                 \
+    const int64_t n = positions_shape[0], nodes = field_shape[0];                       \
+    int threads = scatter_threads();                                                    \
+    if (threads == 1 || n < MIN_PARALLEL || n < nodes) {                                \
+        deposit_##SUFFIX(0, n, positions, values, field, lower_x, cell_size, num_gridpoints, \
+                periodic_x);                                                            \
+        return;                                                                         \
+    }                                                                                   \
+    double *grids = calloc((size_t)threads * (size_t)num_gridpoints, sizeof(double));   \
+    if (grids == NULL) {                                                                \
+        deposit_##SUFFIX(0, n, positions, values, field, lower_x, cell_size, num_gridpoints, \
+                periodic_x);                                                            \
+        return;                                                                         \
+    }                                                                                   \
+    const int64_t share = (n + threads - 1) / threads;                                  \
+    _Pragma("omp parallel num_threads(threads)")                                        \
+    {                                                                                   \
+        int t = scatter_thread();                                                       \
+        const int64_t first = t * share < n ? t * share : n;                            \
+        const int64_t last = first + share < n ? first + share : n;                     \
+        deposit_##SUFFIX(first, last, positions, values, grids + (size_t)t * num_gridpoints, \
+                lower_x, cell_size, num_gridpoints, periodic_x);                        \
+        _Pragma("omp barrier")                                                          \
+        _Pragma("omp for schedule(static)")                                             \
+        for (int64_t node = 0; node < nodes; ++node) {                                  \
+            double total = 0.0;                                                         \
+            for (int k = 0; k < threads; ++k) total += grids[(size_t)k * num_gridpoints + node]; \
+            field[node] += total;                                                       \
+        }                                                                               \
+    }                                                                                   \
+    free(grids);                                                                        \
+}
+
+SCATTER_LINEAR_1D(float64, double)
+SCATTER_LINEAR_1D(float32, float)

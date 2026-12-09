@@ -6,15 +6,21 @@
 // last node is the first node, on a bounded one a marker outside the grid uses
 // the edge cell.  Each block accumulates into a copy of the grid in shared memory
 // (launch with shared_mem = 8 * num_gridpoints) and adds it to field once.
+//
+// A template over the markers' element type Real (positions and values), deduced from
+// the arguments; the field is double in both.  The double instance is the original
+// code.  The float one computes the cell and accumulates the block's grid in float
+// (the block holds about a thousand markers: a relative error of about 1e-7), and
+// adds it to the double field: float shared-memory atomics are several times faster.
 
 #include "cunumpy/array_view.cuh"
 #include "cunumpy/atomic.cuh"
 #include "mpifield/kernels/linear_cell.cuh"
 
-extern "C" __global__
-void scatter_linear_1d(
-    Array1D<double> positions,
-    Array1D<double> values,
+template <typename Real>
+__global__ void scatter_linear_1d(
+    Array1D<Real> positions,
+    Array1D<Real> values,
     Array1D<double> field,
     double lower_x,
     double cell_size,
@@ -23,21 +29,24 @@ void scatter_linear_1d(
 ) {
     const long long first = blockDim.x * (long long)blockIdx.x + threadIdx.x;
     const long long stride = blockDim.x * (long long)gridDim.x;
-    extern __shared__ double block_field[];
+    // the shared memory is declared double (8 bytes a node) and holds Real nodes
+    extern __shared__ double block_memory[];
+    Real* block_field = reinterpret_cast<Real*>(block_memory);
     for (int index = threadIdx.x; index < num_gridpoints; index += blockDim.x) {
-        block_field[index] = 0.0;
+        block_field[index] = Real(0);
     }
     __syncthreads();
+    const Real lower = Real(lower_x), size = Real(cell_size);
     for (long long marker = first; marker < positions.shape[0]; marker += stride) {
-        const double value = values(marker);
+        const Real value = values(marker);
         // Dead markers have zero weight. Do not read their positions, which
         // may be outside the domain (or non-finite), or issue zero atomics.
-        if (value == 0.0) continue;
+        if (value == Real(0)) continue;
         int left, right;
-        double fraction;
-        mpifield_linear_cell((positions(marker) - lower_x) / cell_size,
+        Real fraction;
+        mpifield_linear_cell((positions(marker) - lower) / size,
                              num_gridpoints, periodic_x, &left, &right, &fraction);
-        cunumpy_atomic_add(&block_field[left], (1.0 - fraction) * value);
+        cunumpy_atomic_add(&block_field[left], (Real(1) - fraction) * value);
         cunumpy_atomic_add(&block_field[right], fraction * value);
     }
     __syncthreads();
