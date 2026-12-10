@@ -68,6 +68,7 @@ def test_linear_takes_the_metal_deposit_for_float32_markers(monkeypatch):
     from mpifield.kernels.scatter_rows_2d import scatter_rows_2d_metal
 
     calls = []
+    monkeypatch.setattr(scatter_rows_2d_metal, "MIN_MARKERS", 1000)
     original = scatter_rows_2d_metal.scatter_rows_2d
     monkeypatch.setattr(
         scatter_rows_2d_metal,
@@ -87,3 +88,26 @@ def test_linear_takes_the_metal_deposit_for_float32_markers(monkeypatch):
         xp.kernels.use_metal(False)
     assert calls == [1]
     np.testing.assert_allclose(field, expected, atol=1e-5 * np.abs(expected).max())
+
+
+def test_few_markers_stay_on_the_cpu(monkeypatch):
+    from mpifield import LINEAR, BlockGrid
+    from mpifield.kernels.scatter_rows_2d import scatter_rows_2d_metal
+
+    monkeypatch.setattr(
+        scatter_rows_2d_metal,
+        "scatter_rows_2d",
+        lambda *args: pytest.fail("a launch for fewer than MIN_MARKERS markers"),
+    )
+    shape = (7, 6)
+    grid = BlockGrid.from_geometry((0.0, -1.0), (0.25, 0.5), shape, (0, 1))
+    positions, values, _ = _case(shape, (0, 1), n=1000)
+    expected = np.zeros((*shape, 1))
+    LINEAR.scatter_block(positions.astype(float), values[None], expected, grid)
+    field = np.zeros((*shape, 1))
+    try:
+        xp.kernels.use_metal()
+        LINEAR.scatter_block(positions, values[None].astype(np.float32), field, grid)
+    finally:
+        xp.kernels.use_metal(False)
+    np.testing.assert_allclose(field, expected, atol=1e-6 * np.abs(expected).max())

@@ -148,7 +148,8 @@ def _scatter_linear_2d(
 
     One component of a C-contiguous field on the host goes to ``scatter_rows_2d`` when its
     C version is built (the markers' rows contiguous, no periodic branch in the cell),
-    or to its Metal version for float32 markers after ``cunumpy.kernels.use_metal()``;
+    or to its Metal version for float32 markers after ``cunumpy.kernels.use_metal()``
+    (from ``MIN_MARKERS`` markers on);
     otherwise to ``scatter_linear_2d``.
     """
     one_row = (
@@ -159,12 +160,14 @@ def _scatter_linear_2d(
         and field.flags.c_contiguous
     )
     if one_row and positions.dtype == np.float32 and xp.kernels.metal_in_use():
-        from mpifield.kernels.scatter_rows_2d.scatter_rows_2d_metal import (
-            scatter_rows_2d as scatter_rows_2d_metal,
-        )
+        from mpifield.kernels.scatter_rows_2d import scatter_rows_2d_metal
 
-        scatter_rows_2d_metal(*positions, values[0], field.reshape(-1), *geometry)
-        return
+        # a launch costs more than the C deposit of fewer markers
+        if positions.shape[-1] >= scatter_rows_2d_metal.MIN_MARKERS:
+            scatter_rows_2d_metal.scatter_rows_2d(
+                *positions, values[0], field.reshape(-1), *geometry
+            )
+            return
     # float32 markers come here only with Metal in use (`_takes_float32`): the CPU
     # kernels take float64
     if positions.dtype == np.float32:
