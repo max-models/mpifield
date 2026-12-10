@@ -6,8 +6,9 @@ are formed on the GPU in float32 from the positions as they are, without the flo
 copy on the host of the other Metal scatters (`mpifield.kernels._metal_grid`). Each
 threadgroup of 256 threads deposits a share of the markers into its own copy of the grid
 in threadgroup memory and adds it to the device grid once, so the atomic additions of
-many markers onto few nodes do not queue on the same addresses, and the 32 lanes of a
-SIMD group take markers far apart, so markers sorted by cell do not either; a grid of more than
+many markers onto few nodes do not queue on the same addresses: up to `REPLICAS` copies
+of it, the lanes spread over them, for markers crowded into few cells, and the 32 lanes of
+a SIMD group take markers far apart, for markers sorted by cell; a grid of more than
 `SHARED_NODES` nodes is deposited with atomics on the device grid directly. The float32
 sum is added to ``field`` in float64. Its summation order, hence the last bits, differ
 from the CPU's.
@@ -36,22 +37,32 @@ MIN_MARKERS = 150_000
 #: Threads per threadgroup, and markers per threadgroup at least (fewer threadgroups
 #: than markers / 256: each adds its whole grid to the device grid once).
 THREADS = 256
-MARKERS_PER_GROUP = 8192
-MAX_GROUPS = 32
+MARKERS_PER_GROUP = 4096
+MAX_GROUPS = 64
+
+#: The most copies of the grid a threadgroup adds into (as many as fit in
+#: `SHARED_NODES`): 196k markers in 32 cells of a 1105-node grid took 3.0 ms with one
+#: copy, 0.61 ms with four (2026-12-10).
+REPLICAS = 4
 
 _SOURCE = """
     uint lid = thread_position_in_threadgroup.x;
-    uint stride = threadgroups_per_grid.x * threads_per_threadgroup.x;
+    uint size = threads_per_threadgroup.x;
+    uint stride = threadgroups_per_grid.x * size;
     uint n = values_shape[0];
-    uint nodes = (uint)(grid[0] * grid[1]);
     int num_x = grid[0], num_y = grid[1];
+    uint nodes = (uint)(num_x * num_y);
     float lower_x = box[0], lower_y = box[1], inverse_x = box[2], inverse_y = box[3];
+    // copies of the grid in threadgroup memory, each lane adding into one: markers
+    // crowded into few cells share their additions out over them
+    uint copies = SHARED ? metal::min((uint)REPLICAS, (uint)SHARED_NODES / nodes) : 1;
     if (SHARED) {
-        for (uint k = lid; k < nodes; k += threads_per_threadgroup.x) {
+        for (uint k = lid; k < copies * nodes; k += size) {
             atomic_store_explicit(&local_grid[k], 0.0f, memory_order_relaxed);
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
+    uint offset = (lid % copies) * nodes;
     // the 32 lanes of a SIMD group take markers stride / 32 apart: markers sorted by
     // cell would otherwise put a SIMD group's additions on the same nodes
     uint index = thread_position_in_grid.x;
@@ -69,7 +80,7 @@ _SOURCE = """
                             fx * fy * single};
         for (int c = 0; c < 4; ++c) {
             if (SHARED) {
-                atomic_fetch_add_explicit(&local_grid[corners[c]], weights[c],
+                atomic_fetch_add_explicit(&local_grid[offset + corners[c]], weights[c],
                                           memory_order_relaxed);
             } else {
                 atomic_fetch_add_explicit(&delta[corners[c]], weights[c], memory_order_relaxed);
@@ -78,8 +89,11 @@ _SOURCE = """
     }
     if (SHARED) {
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        for (uint k = lid; k < nodes; k += threads_per_threadgroup.x) {
-            float sum = atomic_load_explicit(&local_grid[k], memory_order_relaxed);
+        for (uint k = lid; k < nodes; k += size) {
+            float sum = 0.0f;
+            for (uint c = 0; c < copies; ++c) {
+                sum += atomic_load_explicit(&local_grid[c * nodes + k], memory_order_relaxed);
+            }
             if (sum != 0.0f) atomic_fetch_add_explicit(&delta[k], sum, memory_order_relaxed);
         }
     }
@@ -88,22 +102,13 @@ _SOURCE = """
 # the threadgroup grid is declared before the body (a template constant sizes it)
 _KERNEL = KERNEL_PACKAGE.metal_kernel(
     "mpifield_scatter_rows_2d",
-    "    threadgroup atomic<float> local_grid[SHARED ? CAPACITY : 1];\n" + _SOURCE,
+    "    threadgroup atomic<float> local_grid[SHARED ? SHARED_NODES : 1];\n" + _SOURCE,
     ["px", "py", "values", "box", "grid"],
     ["delta"],
     header=CELL_HEADER,
     atomic_outputs=True,
     threadgroup=THREADS,
 )
-
-
-def _capacity(nodes: int) -> int:
-    """The threadgroup grid's size for ``nodes``: a power of two from 1024 to `SHARED_NODES`.
-
-    A compile-time constant: a few sizes keep a regridded mesh from compiling a new
-    kernel for every node count.
-    """
-    return max(1024, 1 << (nodes - 1).bit_length())
 
 
 def scatter_rows_2d(
@@ -142,6 +147,6 @@ def scatter_rows_2d(
         np.array([num_x, num_y, periodic_x, periodic_y], dtype=np.int32),
         out=delta,
         n_threads=groups * THREADS,
-        template={"SHARED": shared, "CAPACITY": _capacity(nodes) if shared else 1},
+        template={"SHARED": shared, "SHARED_NODES": SHARED_NODES, "REPLICAS": REPLICAS},
     )
     field += delta

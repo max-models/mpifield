@@ -111,3 +111,47 @@ def test_few_markers_stay_on_the_cpu(monkeypatch):
     finally:
         xp.kernels.use_metal(False)
     np.testing.assert_allclose(field, expected, atol=1e-6 * np.abs(expected).max())
+
+
+@pytest.mark.parametrize("ordered", [False, True])
+def test_markers_crowded_into_few_cells(ordered):
+    """Many markers in a few cells, shuffled or sorted by cell: the copies of the grid."""
+    shape = (65, 17)
+    rng = np.random.default_rng(3)
+    cells = rng.integers(0, 4, 100_000)
+    positions = np.stack([cells + rng.random(cells.size), 2.0 + rng.random(cells.size)])
+    if ordered:
+        positions = positions[:, np.argsort(cells, kind="stable")]
+    positions = np.ascontiguousarray(positions, dtype=np.float32)
+    values = rng.random(cells.size)
+    geometry = (0.0, 0.0, 1.0, 1.0, *shape, 0, 1)
+    expected = np.zeros((*shape, 1))
+    KERNELS["scatter_linear_2d"](
+        positions.astype(float), values.reshape(1, -1), expected, *geometry
+    )
+    field = np.zeros(int(np.prod(shape)))
+    scatter_rows_2d(*positions, values.astype(np.float32), field, *geometry)
+    scale = np.abs(expected).max()
+    np.testing.assert_allclose(field / scale, expected.reshape(-1) / scale, atol=1e-5)
+
+
+def test_a_grid_beyond_the_threadgroup_memory_stays_on_the_cpu(monkeypatch):
+    from mpifield import LINEAR, BlockGrid
+    from mpifield.kernels.scatter_rows_2d import scatter_rows_2d_metal
+
+    monkeypatch.setattr(scatter_rows_2d_metal, "MIN_MARKERS", 1)
+    monkeypatch.setattr(
+        scatter_rows_2d_metal,
+        "scatter_rows_2d",
+        lambda *args: pytest.fail("a launch for a grid beyond SHARED_NODES"),
+    )
+    shape = (101, 91)
+    grid = BlockGrid.from_geometry((0.0, -1.0), (0.25, 0.5), shape, (0, 1))
+    positions, values, _ = _case(shape, (0, 1), n=1000)
+    field = np.zeros((*shape, 1))
+    try:
+        xp.kernels.use_metal()
+        LINEAR.scatter_block(positions, values[None].astype(np.float32), field, grid)
+    finally:
+        xp.kernels.use_metal(False)
+    assert field.any()
