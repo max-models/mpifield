@@ -141,6 +141,61 @@ def _scatter_linear_1d(
 _FLOAT32_SCATTERS = frozenset({_scatter_linear_1d})
 
 
+def _scatter_linear_2d(
+    positions: Array, values: Array, field: Array, *geometry: float | int
+) -> None:
+    """LINEAR's 2D deposit: the compiled kernel on the grid.
+
+    One component of a C-contiguous field on the host goes to ``scatter_rows_2d`` when its
+    C version is built (the markers' rows contiguous, no periodic branch in the cell),
+    or to its Metal version for float32 markers after ``cunumpy.kernels.use_metal()``
+    (from ``MIN_MARKERS`` markers on, on grids of at most ``SHARED_NODES`` nodes);
+    otherwise to ``scatter_linear_2d``.
+    """
+    one_row = (
+        type(field) is np.ndarray
+        and type(positions) is np.ndarray
+        and field.shape[-1] == 1
+        and values.shape[0] == 1
+        and field.flags.c_contiguous
+    )
+    if one_row and positions.dtype == np.float32 and xp.kernels.metal_in_use():
+        from mpifield.kernels.scatter_rows_2d import scatter_rows_2d_metal
+
+        # a launch costs more than the C deposit of fewer markers, and a grid beyond
+        # the threadgroup memory takes atomics on the device, slow for crowded markers
+        if (
+            positions.shape[-1] >= scatter_rows_2d_metal.MIN_MARKERS
+            and field.size <= scatter_rows_2d_metal.SHARED_NODES
+        ):
+            scatter_rows_2d_metal.scatter_rows_2d(
+                *positions, values[0], field.reshape(-1), *geometry
+            )
+            return
+    # float32 markers come here only with Metal in use (`_takes_float32`): the CPU
+    # kernels take float64
+    if positions.dtype == np.float32:
+        positions = positions.astype(float)
+    if values.dtype == np.float32:
+        values = values.astype(float)
+    if one_row and scatter_rows_2d.selected() == "c":
+        scatter_rows_2d(
+            *(np.ascontiguousarray(row) for row in positions),
+            np.ascontiguousarray(values[0]),
+            field.reshape(-1),
+            *geometry,
+        )
+        return
+    scatter_linear_2d(positions, values, field, *geometry)
+
+
+def _takes_float32(kernel: Callable[..., None]) -> bool:
+    """Whether ``kernel`` takes float32 markers: the 2D linear one with Metal in use."""
+    return kernel in _FLOAT32_SCATTERS or (
+        kernel is _scatter_linear_2d and xp.kernels.metal_in_use()
+    )
+
+
 @method(
     equations={
         r"adjoint": r"\sum_i q_i\, g(\mathbf x_i) = \sum_i q_i \sum_{\mathbf k} W_{\mathbf k}(\mathbf x_i)\, G_{\mathbf k} = \sum_{\mathbf k} G_{\mathbf k}\, \rho_{\mathbf k}",
@@ -252,9 +307,13 @@ class Weighting:
         # others get float64 copies; the field is float64 either way
         dtype = (
             np.float32
-            if kernel in _FLOAT32_SCATTERS
+            if _takes_float32(kernel)
             and getattr(positions, "dtype", None) == np.float32
-            and getattr(values, "dtype", None) == np.float32
+            # the Metal deposit computes in float32: float64 values are rounded anyway
+            and (
+                getattr(values, "dtype", None) == np.float32
+                or kernel not in _FLOAT32_SCATTERS
+            )
             else float
         )
         convert = partial(
@@ -309,33 +368,6 @@ class Weighting:
         dims = sorted(set(self.scatter) | set(self.gather))
         degree = "" if self.degree is None else f", degree={self.degree}"
         return f"Weighting({self.name!r}, ndim={tuple(dims)}, halo={self.halo}{degree})"
-
-
-def _scatter_linear_2d(
-    positions: Array, values: Array, field: Array, *geometry: float | int
-) -> None:
-    """LINEAR's 2D deposit: the compiled kernel on the grid.
-
-    One component of a C-contiguous field on the host goes to ``scatter_rows_2d`` when its
-    C version is built (the markers' rows contiguous, no periodic branch in the cell),
-    otherwise to ``scatter_linear_2d``.
-    """
-    if (
-        type(field) is np.ndarray
-        and type(positions) is np.ndarray
-        and field.shape[-1] == 1
-        and values.shape[0] == 1
-        and field.flags.c_contiguous
-        and scatter_rows_2d.selected() == "c"
-    ):
-        scatter_rows_2d(
-            *(np.ascontiguousarray(row) for row in positions),
-            np.ascontiguousarray(values[0]),
-            field.reshape(-1),
-            *geometry,
-        )
-        return
-    scatter_linear_2d(positions, values, field, *geometry)
 
 
 def _rows(field: Array) -> Array:

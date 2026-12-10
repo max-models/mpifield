@@ -14,7 +14,9 @@ The Metal versions (``<name>/<name>_metal.py``) wrap a kernel built by
 ``KERNEL_PACKAGE.metal_kernel`` in a function with the arguments of the Pyccel
 version. The Apple GPU has no float64, so they compute in float32: expect a relative
 error of about 1e-5 against the CPU versions. Import one only where
-`cunumpy.kernels.metal_available` is true.
+`cunumpy.kernels.metal_available` is true. They are not selected by themselves, except
+``scatter_rows_2d``'s: after ``cunumpy.kernels.use_metal()``, `LINEAR`'s 2D deposit of
+one component of float32 markers runs it.
 
 In the browser (Pyodide) there is no Pyccel: cunumpy imports a Pyccel source only when its
 version is used, so the kernels import there and run their NumPy versions.
