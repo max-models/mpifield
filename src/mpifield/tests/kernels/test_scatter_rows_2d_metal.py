@@ -1,0 +1,89 @@
+"""The Metal scatter_rows_2d on float32 markers against scatter_linear_2d. Skipped without Metal."""
+
+from __future__ import annotations
+
+import cunumpy as xp
+import numpy as np
+import pytest
+
+from mpifield.kernels.catalog import KERNELS
+
+pytestmark = pytest.mark.skipif(
+    not xp.kernels.metal_available(), reason="MLX with a Metal GPU is not available"
+)
+
+from mpifield.kernels.scatter_rows_2d.scatter_rows_2d_metal import (  # noqa: E402
+    SHARED_NODES,
+    scatter_rows_2d,
+)
+
+
+def _case(shape, periodic, n, seed=0):
+    rng = np.random.default_rng(seed)
+    lower, spacing = np.array([0.0, -1.0]), np.array([0.25, 0.5])
+    cells = np.array(shape) - 1 + np.array(periodic)
+    upper = lower + spacing * cells
+    # inside, outside and more than a period away
+    positions = rng.uniform(lower - 2.0 * spacing * cells, upper + 0.3, (n, 2)).T
+    positions[:, : n // 2] = rng.uniform(lower, upper, (n // 2, 2)).T
+    positions = positions.astype(np.float32)
+    values = rng.normal(size=n)
+    values[::7] = 0.0
+    positions[:, 7] = np.nan  # a zero value deposits nothing, whatever its position
+    geometry = (*lower, *spacing, *shape, *(int(p) for p in periodic))
+    return positions, values, geometry
+
+
+@pytest.mark.parametrize("periodic", [(0, 0), (0, 1), (1, 0), (1, 1)])
+@pytest.mark.parametrize("shape", [(7, 6), (65, 65), (101, 91)])
+def test_the_gpu_deposit_matches_scatter_linear_2d(shape, periodic):
+    assert (101 * 91 > SHARED_NODES) and (65 * 65 <= SHARED_NODES)
+    positions, values, geometry = _case(shape, periodic, n=60000)
+    expected = np.full((*shape, 1), 0.5)
+    KERNELS["scatter_linear_2d"](
+        np.ascontiguousarray(positions, dtype=float),
+        values.reshape(1, -1),
+        expected,
+        *geometry,
+    )
+    field = np.full(int(np.prod(shape)), 0.5)
+    scatter_rows_2d(*positions, values.astype(np.float32), field, *geometry)
+    # float32 weights and sums: the corner of a bounded grid, where the markers beyond
+    # it are clamped, sums thousands of charges, about 1e-5 of the largest node's charge
+    scale = np.abs(expected).max()
+    np.testing.assert_allclose(field / scale, expected.reshape(-1) / scale, atol=5e-5)
+    # the total charge, to float32 rounding of the charges deposited
+    assert abs(field.sum() - expected.sum()) < 1e-6 * np.abs(values).sum()
+
+
+def test_no_markers_deposit_nothing():
+    field = np.ones(6)
+    empty = np.zeros(0, dtype=np.float32)
+    scatter_rows_2d(empty, empty, empty, field, 0.0, 0.0, 1.0, 1.0, 3, 2, 0, 0)
+    assert (field == 1.0).all()
+
+
+def test_linear_takes_the_metal_deposit_for_float32_markers(monkeypatch):
+    from mpifield import LINEAR, BlockGrid
+    from mpifield.kernels.scatter_rows_2d import scatter_rows_2d_metal
+
+    calls = []
+    original = scatter_rows_2d_metal.scatter_rows_2d
+    monkeypatch.setattr(
+        scatter_rows_2d_metal,
+        "scatter_rows_2d",
+        lambda *args: calls.append(1) or original(*args),
+    )
+    shape = (65, 65)
+    grid = BlockGrid.from_geometry((0.0, -1.0), (0.25, 0.5), shape, (0, 1))
+    positions, values, geometry = _case(shape, (0, 1), n=20000)
+    expected = np.zeros((*shape, 1))
+    LINEAR.scatter_block(positions, values[None], expected, grid)
+    field = np.zeros((*shape, 1))
+    try:
+        xp.kernels.use_metal()
+        LINEAR.scatter_block(positions, values[None], field, grid)
+    finally:
+        xp.kernels.use_metal(False)
+    assert calls == [1]
+    np.testing.assert_allclose(field, expected, atol=1e-5 * np.abs(expected).max())
