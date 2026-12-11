@@ -113,7 +113,7 @@ static void deposit_i64(int64_t first, int64_t last, const double *restrict px,
 }
 
 #define SUB 256
-#define RETRY 8
+#define RETRY 32
 #define PAD (SUB + 24) /* rows not 4 kB apart: no false store-to-load aliasing */
 
 typedef double v4d __attribute__((vector_size(32)));
@@ -171,20 +171,21 @@ static void deposit_i32(int64_t first, int64_t last, const double *restrict px,
     double acc[8] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     v4d lanes[8] = {{0.0}};
     int32_t run = -1, run_node[8] = {0};
-    /* After a block whose runs were too short to sum, the next blocks go through the
-     * scalar version, and every RETRY-th block through the summing again. */
+    /* After a block whose runs were too short to sum, the next RETRY - 1 blocks go
+     * through the scalar version in one call (block by block it is slower), then the
+     * summing is tried again. */
     int scalar = 0;
     for (int64_t start = first; start < last; start += SUB) {
-        const int count = last - start < SUB ? (int)(last - start) : SUB;
-        if (scalar > 0) {
-            if (run >= 0) flush(field, acc, lanes, run_node);
-            run = -1;
-            deposit_i64(start, start + count, px, py, pz, values, field, lower_x, lower_y,
-                        lower_z, ix, iy, iz, num_x, num_y, num_z, periodic_x, periodic_y,
-                        periodic_z);
-            --scalar;
-            continue;
+        if (scalar) {
+            const int64_t end = last - start < (RETRY - 1) * SUB ? last
+                                                                 : start + (RETRY - 1) * SUB;
+            deposit_i64(start, end, px, py, pz, values, field, lower_x, lower_y, lower_z, ix,
+                        iy, iz, num_x, num_y, num_z, periodic_x, periodic_y, periodic_z);
+            scalar = 0;
+            start = end;
+            if (start >= last) break;
         }
+        const int count = last - start < SUB ? (int)(last - start) : SUB;
         const double *restrict bx = px + start, *restrict by = py + start;
         const double *restrict bz = pz + start, *restrict bv = values + start;
         /* two vector passes, cells then weights: faster than one loop (3.3 against
@@ -226,7 +227,7 @@ static void deposit_i32(int64_t first, int64_t last, const double *restrict px,
             w[7][i] = w11 * bzv;
         }
         if (4 * breaks > count) {
-            scalar = RETRY - 1;
+            scalar = 1;
             /* short runs: each marker straight into its eight nodes, as the 64-bit
              * version does, but from the weights above; the open run first */
             if (run >= 0) flush(field, acc, lanes, run_node);
