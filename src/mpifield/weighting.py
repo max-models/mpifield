@@ -137,10 +137,6 @@ def _scatter_linear_1d(
             )
 
 
-#: The deposits that take float32 markers as well as float64 ones.
-_FLOAT32_SCATTERS = frozenset({_scatter_linear_1d})
-
-
 def _scatter_linear_2d(
     positions: Array, values: Array, field: Array, *geometry: float | int
 ) -> None:
@@ -187,6 +183,51 @@ def _scatter_linear_2d(
         )
         return
     scatter_linear_2d(positions, values, field, *geometry)
+
+
+def _rows(field: Array) -> Array:
+    """``field`` ``(nx, ny, nz, ncomp)`` as the rows ``(nx * ny * nz, ncomp)`` of the 3D kernels."""
+    if not field.flags.c_contiguous:
+        raise ValueError("the linear 3D kernels need a C-contiguous field")
+    return field.reshape(-1, field.shape[-1])  # a view
+
+
+def _scatter_linear_3d(
+    positions: Array, values: Array, field: Array, *geometry: float | int
+) -> None:
+    """LINEAR's 3D deposit: the compiled kernel on the grid's rows.
+
+    One component on the host goes to ``scatter_rows_3d`` when its C version is built
+    (about 2x faster on one core: the markers' rows are contiguous and the cell needs no
+    periodic branch), with float32 markers as they are; otherwise to
+    ``scatter_linear_3d``, with float32 markers copied to float64.
+    """
+    rows = _rows(field)
+    if (
+        type(rows) is np.ndarray
+        and type(positions) is np.ndarray
+        and rows.shape[1] == 1
+        and values.shape[0] == 1
+        and positions.dtype == values.dtype
+        and scatter_rows_3d.selected() == "c"
+    ):
+        scatter_rows_3d(
+            *(np.ascontiguousarray(row) for row in positions),
+            np.ascontiguousarray(values[0]),
+            rows.reshape(-1),
+            *geometry,
+        )
+        return
+    scatter_linear_3d(
+        positions.astype(float, copy=False),
+        values.astype(float, copy=False),
+        rows,
+        *geometry,
+    )
+
+
+#: The deposits that take float32 markers as well as float64 ones.
+_FLOAT32_SCATTERS = frozenset({_scatter_linear_1d, _scatter_linear_3d})
 
 
 def _takes_float32(kernel: Callable[..., None]) -> bool:
@@ -368,40 +409,6 @@ class Weighting:
         dims = sorted(set(self.scatter) | set(self.gather))
         degree = "" if self.degree is None else f", degree={self.degree}"
         return f"Weighting({self.name!r}, ndim={tuple(dims)}, halo={self.halo}{degree})"
-
-
-def _rows(field: Array) -> Array:
-    """``field`` ``(nx, ny, nz, ncomp)`` as the rows ``(nx * ny * nz, ncomp)`` of the 3D kernels."""
-    if not field.flags.c_contiguous:
-        raise ValueError("the linear 3D kernels need a C-contiguous field")
-    return field.reshape(-1, field.shape[-1])  # a view
-
-
-def _scatter_linear_3d(
-    positions: Array, values: Array, field: Array, *geometry: float | int
-) -> None:
-    """LINEAR's 3D deposit: the compiled kernel on the grid's rows.
-
-    One component on the host goes to ``scatter_rows_3d`` when its C version is built
-    (about 2x faster on one core: the markers' rows are contiguous and the cell needs no
-    periodic branch), otherwise to ``scatter_linear_3d``.
-    """
-    rows = _rows(field)
-    if (
-        type(rows) is np.ndarray
-        and type(positions) is np.ndarray
-        and rows.shape[1] == 1
-        and values.shape[0] == 1
-        and scatter_rows_3d.selected() == "c"
-    ):
-        scatter_rows_3d(
-            *(np.ascontiguousarray(row) for row in positions),
-            np.ascontiguousarray(values[0]),
-            rows.reshape(-1),
-            *geometry,
-        )
-        return
-    scatter_linear_3d(positions, values, rows, *geometry)
 
 
 def _gather_linear_3d(
