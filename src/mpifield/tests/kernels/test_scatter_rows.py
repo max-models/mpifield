@@ -39,17 +39,48 @@ def _reference(positions, values, geometry):
     return field[:, 0]
 
 
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
 @pytest.mark.parametrize("implementation", ["c", "pyccel", "numpy"])
 @pytest.mark.parametrize("periodic", [(0, 0, 0), (0, 1, 1), (1, 1, 1)])
-def test_every_version_matches_scatter_linear_3d(implementation, periodic):
+def test_every_version_matches_scatter_linear_3d(implementation, periodic, dtype):
+    # float32 markers: the arithmetic is float64, so the reference is the float64
+    # deposit of the same (rounded) positions and values
     host = scatter_rows_3d.host_kernel.kernel
     if not host.available(implementation):
         pytest.skip(f"no {implementation} version: {host.errors.get(implementation)}")
     positions, values, geometry = _case(periodic)
-    expected = _reference(positions, values, geometry)
+    positions, values = positions.astype(dtype), values.astype(dtype)
+    expected = _reference(positions.astype(float), values.astype(float), geometry)
     field = np.full(int(np.prod(SHAPE)), 0.5)
     host.get(implementation)(*positions, values, field, *geometry)
     np.testing.assert_allclose(field, expected, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.skipif(
+    not scatter_rows_3d.host_kernel.kernel.available("c"), reason="no C compiler"
+)
+def test_linear_gives_float32_markers_to_the_rows_kernel_as_they_are(monkeypatch):
+    import mpifield.weighting as weighting
+
+    grid = BlockGrid.from_geometry((0.0, -1.0, 2.0), (0.25, 0.5, 0.1), SHAPE, (0, 1, 1))
+    positions, values, _ = _case((0, 1, 1))
+    positions, values = positions.astype(np.float32), values.astype(np.float32)
+    seen = []
+    kernel = weighting.scatter_rows_3d
+
+    def spy(*args):
+        seen.append(args[0].dtype)
+        kernel(*args)
+
+    spy.selected = kernel.selected
+    monkeypatch.setattr(weighting, "scatter_rows_3d", spy)
+    field = np.zeros((*SHAPE, 1))
+    LINEAR.scatter_block(positions, values, field, grid)
+    assert seen == [np.float32]
+    expected = _reference(positions.astype(float), values.astype(float), grid.geometry)
+    np.testing.assert_allclose(
+        field.reshape(-1), expected - 0.5, rtol=1e-12, atol=1e-12
+    )
 
 
 def test_linear_takes_the_rows_kernel_and_agrees():
@@ -83,9 +114,10 @@ def _sorted_case(periodic, n=60000, seed=1):
 @pytest.mark.skipif(
     not scatter_rows_3d.host_kernel.kernel.available("c"), reason="no C compiler"
 )
+@pytest.mark.parametrize("dtype", ["float64", "float32"])
 @pytest.mark.parametrize("threads", [1, 3])
 @pytest.mark.parametrize("periodic", [(0, 0, 0), (0, 1, 1), (1, 1, 1)])
-def test_the_c_version_on_markers_sorted_by_cell(periodic, threads):
+def test_the_c_version_on_markers_sorted_by_cell(periodic, threads, dtype):
     # the runs of one cell are summed before they reach the grid; a block of short
     # runs goes through the scalar version; zero values (NaN positions among them)
     # inside the runs
@@ -95,7 +127,8 @@ def test_the_c_version_on_markers_sorted_by_cell(periodic, threads):
         from mpifield.tests.kernels.test_scatter_rows import _sorted_case, _reference
         from mpifield.kernels.scatter_rows_3d import kernel
         positions, values, geometry = _sorted_case({periodic!r})
-        expected = _reference(positions, values, geometry)
+        positions, values = positions.astype("{dtype}"), values.astype("{dtype}")
+        expected = _reference(positions.astype(float), values.astype(float), geometry)
         field = np.full(expected.shape, 0.5)
         kernel.host_kernel.kernel.get("c")(*positions, values, field, *geometry)
         np.testing.assert_allclose(field, expected, rtol=1e-12, atol=1e-12)

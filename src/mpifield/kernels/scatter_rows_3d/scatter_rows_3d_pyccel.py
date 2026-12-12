@@ -3,8 +3,11 @@
 The Pyccel version (CPU) of the ``scatter_rows_3d`` kernel, the reference of the C version
 ``scatter_rows_3d_c.c`` (which runs on OpenMP threads, each into its own grid). Same nodes,
 weights and operations as the one-component loop of ``scatter_linear_3d``: a marker with a
-zero value deposits nothing, whatever its position.
+zero value deposits nothing, whatever its position. The markers' rows and values are
+float32 or float64 (one compiled version each); the field and the arithmetic are float64.
 """
+
+from typing import TypeVar
 
 from mpifield.kernels.linear_cell_pyccel import (
     cell_fraction,
@@ -13,12 +16,15 @@ from mpifield.kernels.linear_cell_pyccel import (
     wrapped_position,
 )
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
 
 def scatter_rows_3d(
-    px: "float[:]",
-    py: "float[:]",
-    pz: "float[:]",
-    values: "float[:]",
+    px: "S[:]",  # noqa: F821
+    py: "S[:]",  # noqa: F821
+    pz: "S[:]",  # noqa: F821
+    values: "S[:]",  # noqa: F821
     field: "float[:]",
     lower_x: float,
     lower_y: float,
@@ -45,18 +51,24 @@ def scatter_rows_3d(
     last_y = num_y - 2 + periodic_y
     last_z = num_z - 2 + periodic_z
     for marker in range(px.shape[0]):
-        single = values[marker]
+        single = float(values[marker])
         if single == 0.0:
             continue
-        rel_x = wrapped_position((px[marker] - lower_x) * inverse_x, num_x, periodic_x)
+        rel_x = wrapped_position(
+            (float(px[marker]) - lower_x) * inverse_x, num_x, periodic_x
+        )
         i_left = clamped_left_node(rel_x, last_x)
         fx = cell_fraction(rel_x, i_left)
         i_right = next_node(i_left, num_x)
-        rel_y = wrapped_position((py[marker] - lower_y) * inverse_y, num_y, periodic_y)
+        rel_y = wrapped_position(
+            (float(py[marker]) - lower_y) * inverse_y, num_y, periodic_y
+        )
         j_left = clamped_left_node(rel_y, last_y)
         fy = cell_fraction(rel_y, j_left)
         j_right = next_node(j_left, num_y)
-        rel_z = wrapped_position((pz[marker] - lower_z) * inverse_z, num_z, periodic_z)
+        rel_z = wrapped_position(
+            (float(pz[marker]) - lower_z) * inverse_z, num_z, periodic_z
+        )
         k_left = clamped_left_node(rel_z, last_z)
         fz = cell_fraction(rel_z, k_left)
         k_right = next_node(k_left, num_z)
