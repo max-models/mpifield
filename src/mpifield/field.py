@@ -252,6 +252,26 @@ class Field(Grid):
             cache[key] = self._make_block_grid(layout, cpu, inside_domain)
         return cache[key]
 
+    def set_node_cuts(self, cuts: Any) -> None:
+        """Move this field to blocks cut at ``cuts`` (``None``: the even split); collective.
+
+        ``cuts`` are per axis ``None`` or the node indices ``(0, c1, ..., n)``
+        where the blocks start and end (simgeometry's
+        ``DomainDecomposition.set_node_cuts``, e.g. from
+        ``balanced_node_cuts``). The values move to the ranks of their new
+        blocks (``DistributedArray.redistribute``); the halos are filled again
+        (`fill_halos`). Every rank passes the same cuts. A field that every
+        rank holds whole does not change.
+        """
+        if not self.distributed:
+            return
+        Grid.set_node_cuts(self, cuts)
+        layout = self._layout(self.num_components, self._periodic_for_darray())
+        self._field_data = self._field_data.redistribute(layout)
+        for cache in ("_block_grids", "_host_block_grid"):
+            self.__dict__.pop(cache, None)
+        self.fill_halos()
+
     # Construction ------------------------------------------------------------#
 
     @classmethod
@@ -276,7 +296,7 @@ class Field(Grid):
             and not decomposition.replicated
             and math.prod(decomposition.proc_sizes) > 1
         )
-        return cls(
+        field = cls(
             ndim=grid.ndim,
             num_components=num_components,
             lower_bound=grid.lower_bound,
@@ -287,6 +307,13 @@ class Field(Grid):
             domain_decomposition=decomposition.decompose if distributed else None,
             periodic=grid.periodic,
         )
+        if distributed:
+            # the blocks of the grid, also where they are not the even split
+            cuts = decomposition.node_cuts(tuple(grid.num_gridpoints))
+            own = cls._decomposition_of(field).node_cuts(tuple(grid.num_gridpoints))
+            if cuts != own:
+                field.set_node_cuts(cuts)
+        return field
 
     @classmethod
     def from_array(
