@@ -70,6 +70,7 @@ static void SR_NAME(deposit_i32)(int64_t first, int64_t last, const SR_REAL *res
     const double tx = periodic_x ? (double)num_x : 0.0, ty = periodic_y ? (double)num_y : 0.0;
     const double tz = periodic_z ? (double)num_z : 0.0;
     const int32_t sx = (int32_t)num_x, sy = (int32_t)num_y, sz = (int32_t)num_z;
+    const double ux = lx + 1.0, uy = ly + 1.0, uz = lz + 1.0; /* the cells per axis */
     int32_t key[PAD], a00[PAD], a01[PAD], a10[PAD], a11[PAD], ckl[PAD], ckr[PAD];
     double w[8][PAD], fx[PAD], fy[PAD], fz[PAD];
     double acc[8] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
@@ -94,7 +95,31 @@ static void SR_NAME(deposit_i32)(int64_t first, int64_t last, const SR_REAL *res
         const SR_REAL *restrict bx = px + start, *restrict by = py + start;
         const SR_REAL *restrict bz = pz + start, *restrict bv = values + start;
         /* two vector passes, cells then weights: faster than one loop (3.3 against
-         * 3.8 ns per sorted marker on an Arrow Lake core) */
+         * 3.8 ns per sorted marker on an Arrow Lake core). A block whose markers all lie
+         * in [0, cells) on every axis (the usual case after the push's boundaries) takes
+         * the plain cell, without the wrap and the clamps: the same cells and fractions */
+        int outside = 0;
+        #pragma omp simd reduction(| : outside)
+        for (int i = 0; i < count; ++i) {
+            const double rx = (bx[i] - lower_x) * ix, ry = (by[i] - lower_y) * iy;
+            const double rz = (bz[i] - lower_z) * iz;
+            outside |= !((rx >= 0.0) & (rx < ux) & (ry >= 0.0) & (ry < uy) & (rz >= 0.0) &
+                         (rz < uz));
+            const int32_t il = (int32_t)rx, jl = (int32_t)ry, kl = (int32_t)rz;
+            fx[i] = rx - (double)il;
+            fy[i] = ry - (double)jl;
+            fz[i] = rz - (double)kl;
+            const int32_t ir = il + 1 == sx ? 0 : il + 1, jr = jl + 1 == sy ? 0 : jl + 1;
+            const int32_t kr = kl + 1 == sz ? 0 : kl + 1;
+            a00[i] = (il * sy + jl) * sz;
+            a01[i] = (il * sy + jr) * sz;
+            a10[i] = (ir * sy + jl) * sz;
+            a11[i] = (ir * sy + jr) * sz;
+            ckl[i] = kl;
+            ckr[i] = kr;
+            key[i] = (a00[i] + kl) | -(int32_t)(bv[i] == 0.0); /* -1: skip */
+        }
+        if (outside)
         #pragma omp simd
         for (int i = 0; i < count; ++i) {
             int32_t il, jl, kl;
