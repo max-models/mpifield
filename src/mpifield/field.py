@@ -296,7 +296,7 @@ class Field(Grid):
             and not decomposition.replicated
             and math.prod(decomposition.proc_sizes) > 1
         )
-        return cls(
+        field = cls(
             ndim=grid.ndim,
             num_components=num_components,
             lower_bound=grid.lower_bound,
@@ -307,6 +307,13 @@ class Field(Grid):
             domain_decomposition=decomposition.decompose if distributed else None,
             periodic=grid.periodic,
         )
+        if distributed:
+            # the blocks of the grid, also where they are not the even split
+            cuts = decomposition.node_cuts(tuple(grid.num_gridpoints))
+            own = cls._decomposition_of(field).node_cuts(tuple(grid.num_gridpoints))
+            if cuts != own:
+                field.set_node_cuts(cuts)
+        return field
 
     @classmethod
     def from_array(

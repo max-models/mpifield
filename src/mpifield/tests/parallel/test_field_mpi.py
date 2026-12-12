@@ -600,3 +600,25 @@ def test_moving_the_cuts_keeps_the_values_and_the_gather() -> None:
         found = xp.to_numpy(field.gather(mine)).ravel()
         assert np.allclose(found, exact(mine))
         assert comm.allreduce(mine.shape[1]) == points.shape[1]
+
+
+@pytest.mark.mpi(min_size=2)
+def test_a_field_on_a_cut_grid_takes_its_blocks() -> None:
+    from simgeometry.grid import Grid
+
+    comm = MPI.COMM_WORLD
+    size = comm.Get_size()
+    shape = (4 * size + 1, 5)
+    grid = Grid(
+        ndim=2,
+        lower_bound=(0.0, 0.0),
+        upper_bound=(1.0, 1.0),
+        num_gridpoints=shape,
+        comm=comm,
+        domain_decomposition=(True, False),
+    )
+    cuts = ((0, 2, *range(6, shape[0], 4)[: size - 2], shape[0]), None)
+    grid.set_node_cuts(cuts)
+    field = Field.on_grid(grid, num_components=2)
+    assert field.proc_index_bounds == grid.proc_index_bounds
+    assert tuple(field.field_data.layout.index_bounds[0]) == grid.proc_index_bounds[0]
