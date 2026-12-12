@@ -252,6 +252,26 @@ class Field(Grid):
             cache[key] = self._make_block_grid(layout, cpu, inside_domain)
         return cache[key]
 
+    def set_node_cuts(self, cuts: Any) -> None:
+        """Move this field to blocks cut at ``cuts`` (``None``: the even split); collective.
+
+        ``cuts`` are per axis ``None`` or the node indices ``(0, c1, ..., n)``
+        where the blocks start and end (simgeometry's
+        ``DomainDecomposition.set_node_cuts``, e.g. from
+        ``balanced_node_cuts``). The values move to the ranks of their new
+        blocks (``DistributedArray.redistribute``); the halos are filled again
+        (`fill_halos`). Every rank passes the same cuts. A field that every
+        rank holds whole does not change.
+        """
+        if not self.distributed:
+            return
+        Grid.set_node_cuts(self, cuts)
+        layout = self._layout(self.num_components, self._periodic_for_darray())
+        self._field_data = self._field_data.redistribute(layout)
+        for cache in ("_block_grids", "_host_block_grid"):
+            self.__dict__.pop(cache, None)
+        self.fill_halos()
+
     # Construction ------------------------------------------------------------#
 
     @classmethod

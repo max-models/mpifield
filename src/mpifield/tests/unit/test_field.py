@@ -668,3 +668,10 @@ def test_a_scalar_field_broadcasts_over_the_components() -> None:
         vector + two
     with pytest.raises(ValueError, match="cannot update"):
         scale += vector
+
+
+def test_a_whole_field_keeps_its_layout_when_cut() -> None:
+    field = Field(ndim=1, lower_bound=(0.0,), upper_bound=(1.0,), num_gridpoints=5)
+    data = field.field_data
+    field.set_node_cuts(((0, 2, 5),))
+    assert field.field_data is data

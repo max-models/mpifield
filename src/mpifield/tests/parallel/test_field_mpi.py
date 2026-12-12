@@ -561,3 +561,42 @@ def test_split_density_equals_the_serial_one(
     np.testing.assert_allclose(field.to_numpy() / scale, expected / scale, atol=1e-12)
     volumes = field.node_volumes().to_numpy()
     np.testing.assert_allclose(volumes, serial.node_volumes().to_numpy(), rtol=1e-14)
+
+
+@pytest.mark.mpi(min_size=2)
+def test_moving_the_cuts_keeps_the_values_and_the_gather() -> None:
+    """Uneven blocks: the same field values, and each rank gathers its new block."""
+    comm = MPI.COMM_WORLD
+    size = comm.Get_size()
+    shape = (6 * size + 1, 9)
+    # linear in the node indices: the gather is exact
+    data = np.add.outer(9.0 * np.arange(shape[0]), np.arange(shape[1]))
+    field = Field.from_array(
+        data,
+        lower_bound=(0.0, 0.0),
+        upper_bound=(1.0, 1.0),
+        comm=comm,
+        domain_decomposition=[True, False],
+        num_ghost_points=1,
+    )
+    points = np.random.default_rng(1).uniform(0.0, 1.0, (2, 200))
+
+    def exact(p: np.ndarray) -> np.ndarray:
+        return 9 * p[0] * (shape[0] - 1) + p[1] * (shape[1] - 1)
+
+    owners = field.domain_decomposition_class.position_decomposition(
+        (0.0, 0.0), (1.0, 1.0), shape
+    )
+    # the first block takes two nodes, the others share the rest
+    rest = [2 + (shape[0] - 2) * k // (size - 1) for k in range(size)]
+    cuts = ((0, *rest[:-1], shape[0]), None)
+    for setting in (None, cuts, None):
+        field.set_node_cuts(setting)
+        rank = comm.Get_rank()
+        if setting is not None:
+            assert field.proc_index_bounds[0] == cuts[0][rank : rank + 2]
+        assert np.array_equal(xp.to_numpy(field.to_ndarray()).squeeze(), data)
+        mine = points[:, owners.owned_mask(points)]
+        found = xp.to_numpy(field.gather(mine)).ravel()
+        assert np.allclose(found, exact(mine))
+        assert comm.allreduce(mine.shape[1]) == points.shape[1]
