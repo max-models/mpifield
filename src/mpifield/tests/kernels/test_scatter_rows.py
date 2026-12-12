@@ -65,6 +65,49 @@ def test_linear_takes_the_rows_kernel_and_agrees():
     )
 
 
+def _sorted_case(periodic, n=60000, seed=1):
+    """Markers sorted by cell, many to a cell: long runs, and some out of order."""
+    positions, values, geometry = _case(periodic, n=n, seed=seed)
+    lower, spacing = np.array(geometry[:3]), np.array(geometry[3:6])
+    cells = np.array(SHAPE) - 1 + np.array(periodic)
+    rel = (positions.T - lower) / spacing
+    # the kernel's cells: wrapped on a periodic axis, clamped on the others
+    rel = np.where(np.array(periodic, bool), rel % cells, np.clip(rel, 0, cells - 1))
+    cell = np.floor(rel)
+    key = (cell[:, 0] * SHAPE[1] + cell[:, 1]) * SHAPE[2] + cell[:, 2]
+    order = np.argsort(np.nan_to_num(key, nan=-1.0), kind="stable")
+    order[n // 2 : n // 2 + 3000] = order[n // 2 : n // 2 + 3000][::-1]
+    return positions[:, order].copy(), values[order].copy(), geometry
+
+
+@pytest.mark.skipif(
+    not scatter_rows_3d.host_kernel.kernel.available("c"), reason="no C compiler"
+)
+@pytest.mark.parametrize("threads", [1, 3])
+@pytest.mark.parametrize("periodic", [(0, 0, 0), (0, 1, 1), (1, 1, 1)])
+def test_the_c_version_on_markers_sorted_by_cell(periodic, threads):
+    # the runs of one cell are summed before they reach the grid; a block of short
+    # runs goes through the scalar version; zero values (NaN positions among them)
+    # inside the runs
+    code = textwrap.dedent(
+        f"""
+        import numpy as np
+        from mpifield.tests.kernels.test_scatter_rows import _sorted_case, _reference
+        from mpifield.kernels.scatter_rows_3d import kernel
+        positions, values, geometry = _sorted_case({periodic!r})
+        expected = _reference(positions, values, geometry)
+        field = np.full(expected.shape, 0.5)
+        kernel.host_kernel.kernel.get("c")(*positions, values, field, *geometry)
+        np.testing.assert_allclose(field, expected, rtol=1e-12, atol=1e-12)
+        """
+    )
+    env = {**os.environ, "OMP_NUM_THREADS": str(threads)}
+    result = subprocess.run(
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.skipif(
     not scatter_rows_3d.host_kernel.kernel.available("c"), reason="no C compiler"
 )
