@@ -18,7 +18,7 @@ hold more than ``MAX_BUFFER_VALUES`` values, are deposited serially.
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
 
-from mpifield.kernels.spline_cell_pyccel import spline_cell
+from mpifield.kernels.spline_cell_pyccel import cubic_cell, spline_cell
 
 # Fewest markers worth the per-thread grid copies.
 MIN_PARALLEL_MARKERS = 20000
@@ -44,6 +44,36 @@ def _scatter_chunk_1d(
     inverse_x = 1.0 / cell_size_x
     node_x = np.zeros(4, dtype=int)
     weight_x = np.zeros(4)
+    if degree == 3 and num_components == 1:
+        # The common case (a single density row): the four taps written out and the
+        # stencil inlined (`cubic_cell`), so the hot loop carries no node loop, no
+        # component loop and no degree test; the clamped-knot axis keeps the helper.
+        for marker in range(first, last):
+            value = values[0, marker]
+            if value == 0.0:
+                continue
+            if periodic_x == 2:
+                spline_cell(
+                    (positions[0, marker] - lower_x) * inverse_x,
+                    num_x,
+                    periodic_x,
+                    degree,
+                    node_x,
+                    weight_x,
+                )
+            else:
+                cubic_cell(
+                    (positions[0, marker] - lower_x) * inverse_x,
+                    num_x,
+                    periodic_x,
+                    node_x,
+                    weight_x,
+                )
+            buffer[offset + node_x[0], 0] += weight_x[0] * value
+            buffer[offset + node_x[1], 0] += weight_x[1] * value
+            buffer[offset + node_x[2], 0] += weight_x[2] * value
+            buffer[offset + node_x[3], 0] += weight_x[3] * value
+        return
     size = degree + 1
     for marker in range(first, last):
         # a zero-weight marker (a dead one left in storage) deposits nothing,

@@ -13,10 +13,14 @@ A plain function, not ``@inline``: it has local variables and a loop, and the
 kernels call it from chunk functions whose calls are per thread, so its locals are
 private to the thread. Comparisons instead of ``min``/``max``, which Pyccel turns
 into calls. A ``periodic`` code of 2 marks a clamped axis (`clamped_cell`).
+
+The cubic stencil (`cubic_cell`) is the exception: the kernels call it from their
+hot loops and Pyccel inlines it, so those loops carry no degree test and no node
+loop. It takes no clamped axis, which keeps the local arrays in the caller.
 """
 
 import numpy as np
-from pyccel.decorators import stack_array
+from pyccel.decorators import inline, stack_array
 
 
 @stack_array("left", "right")
@@ -78,6 +82,69 @@ def clamped_cell(
             weight[m] = weight[m] * degree / (high - low)
 
 
+@inline
+def cubic_cell(
+    rel: float, num: int, periodic: int, node: "int[:]", weight: "float[:]"
+) -> None:
+    """The four nodes and cubic B-spline weights of ``rel`` (in cells).
+
+    The cubic path of `spline_cell` on a periodic (1) or bounded (0) axis, inlined
+    into the deposit and gather kernels. The weights are the ``degree = 3`` ones of
+    `spline_cell`; the nodes start at the cell of ``rel`` minus one and wrap (periodic)
+    or fold onto the edge (bounded).
+    """
+    r = rel
+    if periodic == 1:
+        if not (r >= 0.0 and r < num):
+            r = r - num * (r // num)
+    else:
+        if r < 0.0:
+            r = 0.0
+        if r > num - 1:
+            r = num - 1.0
+    middle = int(r)
+    offset = r - middle
+    complement = 1.0 - offset
+    square = offset * offset
+    cube = square * offset
+    weight[0] = complement * complement * complement / 6.0
+    weight[1] = (3.0 * cube - 6.0 * square + 4.0) / 6.0
+    weight[2] = (-3.0 * cube + 3.0 * square + 3.0 * offset + 1.0) / 6.0
+    weight[3] = cube / 6.0
+    first = middle - 1
+    if periodic == 1:
+        k = first
+        if k < 0:
+            k += num
+        node[0] = k
+        node[1] = middle
+        k = middle + 1
+        if k >= num:
+            k -= num
+        node[2] = k
+        k = middle + 2
+        if k >= num:
+            k -= num
+            if k >= num:
+                k -= num
+        node[3] = k
+    else:
+        edge = num - 1
+        k = first
+        if k < 0:
+            k = 0
+        node[0] = k
+        node[1] = middle
+        k = middle + 1
+        if k > edge:
+            k = edge
+        node[2] = k
+        k = middle + 2
+        if k > edge:
+            k = edge
+        node[3] = k
+
+
 def spline_cell(
     rel: float, num: int, periodic: int, degree: int, node: "int[:]", weight: "float[:]"
 ) -> None:
@@ -92,6 +159,9 @@ def spline_cell(
     """
     if periodic == 2:
         clamped_cell(rel, num, degree, 0, node, weight)
+        return
+    if degree == 3:
+        cubic_cell(rel, num, periodic, node, weight)
         return
     r = rel
     if periodic == 1:
@@ -109,23 +179,23 @@ def spline_cell(
     elif degree == 1:
         weight[0] = 1.0 - offset
         weight[1] = offset
-    elif degree == 2:
+    else:  # degree 2; degree 3 returned above, through cubic_cell
         weight[0] = 0.5 * (0.5 - offset) * (0.5 - offset)
         weight[1] = 0.75 - offset * offset
         weight[2] = 0.5 * (0.5 + offset) * (0.5 + offset)
-    else:
-        complement = 1.0 - offset
-        square = offset * offset
-        cube = square * offset
-        weight[0] = complement * complement * complement / 6.0
-        weight[1] = (3.0 * cube - 6.0 * square + 4.0) / 6.0
-        weight[2] = (-3.0 * cube + 3.0 * square + 3.0 * offset + 1.0) / 6.0
-        weight[3] = cube / 6.0
     first = middle - degree // 2
     for a in range(degree + 1):
         k = first + a
         if periodic == 1:
-            k = (k + num) % num
+            # The stencil reaches one node past each edge at most, so comparisons
+            # wrap it: an integer modulo per node costs as much as the deposit
+            # itself on the hot path (only a one-node axis needs the extra step).
+            if k < 0:
+                k += num
+            elif k >= num:
+                k -= num
+                if k >= num:
+                    k -= num
         else:
             if k < 0:
                 k = 0
