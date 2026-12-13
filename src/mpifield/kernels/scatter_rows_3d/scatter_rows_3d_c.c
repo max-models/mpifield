@@ -17,10 +17,8 @@
  * markers come in runs of one cell; the weights of a run are summed, four markers at a
  * time in vector lanes, and added to its eight nodes once (the sums change the order of
  * the additions: round-off). A block whose runs are short (more than one cell change in
- * four markers) adds each marker to its nodes instead, and the next RETRY - 1 blocks go
- * through the 64-bit version, which is faster on markers out of cell order; then the
- * runs are tried again. The 64-bit version (`deposit_i64`) also takes the grids too large
- * for 32-bit indices.
+ * four markers) adds each marker to its nodes from the weights instead. The 64-bit
+ * version (`deposit_i64`) takes the grids too large for 32-bit indices.
  */
 #include <stdint.h>
 #include <stdlib.h>
@@ -69,7 +67,6 @@ static inline void add_pair(double *node, pair_t add) {
 }
 
 #define SUB 256
-#define RETRY 32
 #define PAD (SUB + 24) /* rows not 4 kB apart: no false store-to-load aliasing */
 
 typedef double v4d __attribute__((vector_size(32)));
