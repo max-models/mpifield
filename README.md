@@ -84,8 +84,8 @@ phi.plot(name="potential", units="V")  # through plasma-plots
 ## Install
 
 ``` bash
-pip install mpifield
-pip install "mpifield[mpi,plot]"   # mpi4py for MPI runs, matplotlib and plasma-plots for plots
+uv add mpifield
+uv add "mpifield[mpi,plot]"   # mpi4py for MPI runs, matplotlib and plasma-plots for plots
 ```
 
 | Extra | Adds |

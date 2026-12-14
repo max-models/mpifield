@@ -6,7 +6,7 @@ description: Install mpifield and its optional extras.
 mpifield needs Python 3.10 or newer. Install it from PyPI:
 
 ```bash
-pip install mpifield
+uv add mpifield
 ```
 
 or, for development, from a checkout with [uv](https://docs.astral.sh/uv/):
@@ -30,7 +30,7 @@ make install    # uv sync --extra dev, plus the pre-commit hooks
 | `dev`   | ruff, pyright, pre-commit, plus `test` and `docs` | development |
 
 ```bash
-pip install "mpifield[mpi,plot]"
+uv add "mpifield[mpi,plot]"
 ```
 
 ## The compiled kernels
