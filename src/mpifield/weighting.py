@@ -342,6 +342,35 @@ class Weighting:
         float64 or (for ``field``) not C-contiguous. A 1-D ``values`` is one
         component.
         """
+        if (
+            self is LINEAR
+            and len(grid.periodic) == 1
+            and not any(grid.clamped)
+            and type(positions) is np.ndarray
+            and type(values) is np.ndarray
+            and type(field) is np.ndarray
+            and positions.dtype == np.float64
+            and values.dtype == np.float64
+            and field.dtype == np.float64
+            and positions.ndim == 2
+            and positions.shape[0] == 1
+            and positions.shape[1] > 0
+            and values.ndim == 2
+            and values.shape[0] == 1
+            and values.shape[1] == positions.shape[1]
+            and field.ndim == 2
+            and field.shape[-1] == 1
+            and positions[0].flags.c_contiguous
+            and values[0].flags.c_contiguous
+            and field.flags.c_contiguous
+        ):
+            # the 1D host deposit of every step: call the resolved host kernel
+            # directly, skipping the per-call conversions and dispatch
+            run = scatter_linear_1d.resolve(
+                positions[0], values[0], field[:, 0], *grid.geometry
+            )
+            run(positions[0], values[0], field[:, 0], *grid.geometry)
+            return
         _check_clamps(self, grid)
         kernel = self.scatter_kernel(len(grid.periodic))
         # float32 markers stay float32 for a kernel that takes them (no copy), the
