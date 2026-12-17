@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -920,7 +920,7 @@ wheels = [
 [[package]]
 name = "cunumpy"
 version = "0.8.0"
-source = { git = "https://github.com/max-models/cunumpy?branch=devel#fe01b995d55954583c942394f5c47a6833988d36" }
+source = { git = "https://github.com/max-models/cunumpy?branch=devel#2e0f50c00373ec4812de3e81243a73ddd6b20752" }
 dependencies = [
     { name = "array-api-compat" },
     { name = "maybempi" },
