@@ -137,6 +137,16 @@ def _scatter_linear_1d(
             )
 
 
+def _same_element_type(positions: Array, values: Array) -> tuple[Array, Array]:
+    """``positions`` and ``values`` as they are if of one element type, else float64 copies.
+
+    The linear kernels take float32 or float64 markers, the same type for both arrays.
+    """
+    if positions.dtype == values.dtype:
+        return positions, values
+    return positions.astype(float), values.astype(float)
+
+
 def _scatter_linear_2d(
     positions: Array, values: Array, field: Array, *geometry: float | int
 ) -> None:
@@ -146,7 +156,8 @@ def _scatter_linear_2d(
     C version is built (the markers' rows contiguous, no periodic branch in the cell),
     or to its Metal version for float32 markers after ``cunumpy.kernels.use_metal()``
     (from ``MIN_MARKERS`` markers on, on grids of at most ``SHARED_NODES`` nodes);
-    otherwise to ``scatter_linear_2d``.
+    otherwise to ``scatter_linear_2d``. Float32 markers go to the kernels as they are
+    (no float64 copy); markers of two element types are copied to float64.
     """
     one_row = (
         type(field) is np.ndarray
@@ -168,12 +179,7 @@ def _scatter_linear_2d(
                 *positions, values[0], field.reshape(-1), *geometry
             )
             return
-    # float32 markers come here only with Metal in use (`_takes_float32`): the CPU
-    # kernels take float64
-    if positions.dtype == np.float32:
-        positions = positions.astype(float)
-    if values.dtype == np.float32:
-        values = values.astype(float)
+    positions, values = _same_element_type(positions, values)
     if one_row and scatter_rows_2d.selected() == "c":
         scatter_rows_2d(
             *(np.ascontiguousarray(row) for row in positions),
@@ -199,16 +205,16 @@ def _scatter_linear_3d(
 
     One component on the host goes to ``scatter_rows_3d`` when its C version is built
     (about 2x faster on one core: the markers' rows are contiguous and the cell needs no
-    periodic branch), with float32 markers as they are; otherwise to
-    ``scatter_linear_3d``, with float32 markers copied to float64.
+    periodic branch); otherwise to ``scatter_linear_3d``. Float32 markers go to both as
+    they are (no float64 copy); markers of two element types are copied to float64.
     """
+    positions, values = _same_element_type(positions, values)
     rows = _rows(field)
     if (
         type(rows) is np.ndarray
         and type(positions) is np.ndarray
         and rows.shape[1] == 1
         and values.shape[0] == 1
-        and positions.dtype == values.dtype
         and scatter_rows_3d.selected() == "c"
     ):
         scatter_rows_3d(
@@ -218,23 +224,43 @@ def _scatter_linear_3d(
             *geometry,
         )
         return
-    scatter_linear_3d(
-        positions.astype(float, copy=False),
-        values.astype(float, copy=False),
-        rows,
-        *geometry,
-    )
+    scatter_linear_3d(positions, values, rows, *geometry)
 
 
-#: The deposits that take float32 markers as well as float64 ones.
-_FLOAT32_SCATTERS = frozenset({_scatter_linear_1d, _scatter_linear_3d})
+def _gather_linear_3d(
+    positions: Array, field: Array, result: Array, *geometry: float | int
+) -> None:
+    """LINEAR's 3D gather: the compiled kernel on the grid's rows."""
+    gather_linear_3d(positions, _rows(field), result, *geometry)
 
 
-def _takes_float32(kernel: Callable[..., None]) -> bool:
-    """Whether ``kernel`` takes float32 markers: the 2D linear one with Metal in use."""
-    return kernel in _FLOAT32_SCATTERS or (
-        kernel is _scatter_linear_2d and xp.kernels.metal_in_use()
-    )
+#: The deposits that take float32 markers (positions and values) as well as float64
+#: ones, without a float64 copy: LINEAR's.
+_FLOAT32_SCATTERS = frozenset(
+    {_scatter_linear_1d, _scatter_linear_2d, _scatter_linear_3d}
+)
+
+#: The gathers that take float32 markers (positions and result) as well as float64 ones.
+_FLOAT32_GATHERS = frozenset({gather_linear_1d, gather_linear_2d, _gather_linear_3d})
+
+
+def _marker_dtype(kernel: Callable[..., None], positions: Array, other: Array) -> Any:
+    """The element type of the marker arrays ``kernel`` gets: float32 or float64.
+
+    Float32 for a kernel that takes float32 markers when ``positions`` and ``other``
+    (the deposit's values, the gather's result) are both float32, so that neither is
+    copied; float64 otherwise. The Metal 2D deposit computes in float32, so there
+    float32 positions take float64 values to float32 too.
+    """
+    if getattr(positions, "dtype", None) != np.float32:
+        return float
+    if (kernel in _FLOAT32_SCATTERS or kernel in _FLOAT32_GATHERS) and getattr(
+        other, "dtype", None
+    ) == np.float32:
+        return np.float32
+    if kernel is _scatter_linear_2d and xp.kernels.metal_in_use():
+        return np.float32
+    return float
 
 
 @method(
@@ -339,7 +365,8 @@ class Weighting:
 
         ``field`` is ``num_nodes + (ncomp,)``, on the CPU or the GPU; the markers
         are moved to its side, and a copy is made only where an array is not
-        float64 or (for ``field``) not C-contiguous. A 1-D ``values`` is one
+        float64 (float32 markers stay float32 for `LINEAR`, whose kernels take them)
+        or (for ``field``) not C-contiguous. A 1-D ``values`` is one
         component.
         """
         if (
@@ -349,8 +376,8 @@ class Weighting:
             and type(positions) is np.ndarray
             and type(values) is np.ndarray
             and type(field) is np.ndarray
-            and positions.dtype == np.float64
-            and values.dtype == np.float64
+            and (positions.dtype == np.float64 or positions.dtype == np.float32)
+            and values.dtype == positions.dtype
             and field.dtype == np.float64
             and positions.ndim == 2
             and positions.shape[0] == 1
@@ -375,19 +402,11 @@ class Weighting:
         kernel = self.scatter_kernel(len(grid.periodic))
         # float32 markers stay float32 for a kernel that takes them (no copy), the
         # others get float64 copies; the field is float64 either way
-        dtype = (
-            np.float32
-            if _takes_float32(kernel)
-            and getattr(positions, "dtype", None) == np.float32
-            # the Metal deposit computes in float32: float64 values are rounded anyway
-            and (
-                getattr(values, "dtype", None) == np.float32
-                or kernel not in _FLOAT32_SCATTERS
-            )
-            else float
-        )
         convert = partial(
-            xp.kernels.as_kernel_array, like=field, dtype=dtype, strided=True
+            xp.kernels.as_kernel_array,
+            like=field,
+            dtype=_marker_dtype(kernel, positions, values),
+            strided=True,
         )
         positions = convert(positions)
         if positions.shape[-1] == 0:  # no markers: nothing to deposit
@@ -420,16 +439,19 @@ class Weighting:
         """Interpolate ``field``, a block on ``grid``, at ``positions`` into ``result``.
 
         ``result`` is ``(ncomp, N)`` and may be on either side of ``field``; the
-        kernel runs on the side of ``field``.
+        kernel runs on the side of ``field``. Float32 ``positions`` and ``result`` go to
+        a kernel that takes them (`LINEAR`'s) as they are, without float64 copies; the
+        others get float64 copies. ``field`` is float64.
         """
         _check_clamps(self, grid)
         kernel = self.gather_kernel(len(grid.periodic))
+        dtype = _marker_dtype(kernel, positions, result)
         positions = xp.kernels.as_kernel_array(
-            positions, like=field, dtype=float, strided=True
+            positions, like=field, dtype=dtype, strided=True
         )
         grid_values = xp.kernels.as_kernel_array(field, like=field, dtype=float)
         with xp.kernels.kernel_output(
-            result, like=field, dtype=float, strided=True
+            result, like=field, dtype=dtype, strided=True
         ) as out:
             kernel(positions, grid_values, out, *grid.geometry)
 
@@ -438,13 +460,6 @@ class Weighting:
         dims = sorted(set(self.scatter) | set(self.gather))
         degree = "" if self.degree is None else f", degree={self.degree}"
         return f"Weighting({self.name!r}, ndim={tuple(dims)}, halo={self.halo}{degree})"
-
-
-def _gather_linear_3d(
-    positions: Array, field: Array, result: Array, *geometry: float | int
-) -> None:
-    """LINEAR's 3D gather: the compiled kernel on the grid's rows."""
-    gather_linear_3d(positions, _rows(field), result, *geometry)
 
 
 #: Linear (cloud-in-cell) weights: each marker on the two nearest nodes of each

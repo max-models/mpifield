@@ -56,6 +56,8 @@ jobs:
       matrix:
         ranks: [2, 4]
 
+    # a rank that waits for another forever would hold the runner for six hours
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -79,7 +81,7 @@ jobs:
       - name: Run the tests under mpiexec -n ${{ matrix.ranks }}
         run: |
           mpiexec -n ${{ matrix.ranks }} --oversubscribe .venv/bin/python -m pytest -q \
-            -p no:cacheprovider --with-mpi src/mpifield/tests
+            -p no:cacheprovider --with-mpi -o faulthandler_timeout=600 src/mpifield/tests
 
       - name: Run the MPI example
         run: mpiexec -n ${{ matrix.ranks }} --oversubscribe .venv/bin/python examples/mpi/deposit_on_ranks.py

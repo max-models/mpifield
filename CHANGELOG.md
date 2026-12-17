@@ -7,6 +7,11 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The 2D and 3D linear deposits and the 1D, 2D and 3D linear gathers take float32 markers
+  too (positions and values or result, one element type; the field stays float64):
+  double arithmetic on the CPU, float arithmetic in the CUDA float instance, and
+  `scatter_block`/`gather_block` pass float32 markers without a float64 copy.
+
 - `scatter_linear_1d` takes float32 markers too (positions and values, one element type;
   the field stays float64). The Pyccel and C versions convert each load to double, so a
   float32 marker deposits exactly what its float64 value does. The CUDA version is a

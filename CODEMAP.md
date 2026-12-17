@@ -100,7 +100,8 @@ Kernel folders (36 in the catalog, plus 2 host-only): `gather_/scatter_` x `line
    kernels: `_scatter_linear_1d` loops over components (GPU: shared-memory grid, NumPy fallback
    when it does not fit), `_scatter_linear_2d`/`_scatter_linear_3d` route one-component host
    deposits to `scatter_rows_2d`/`scatter_rows_3d` when their C version is selected, and the
-   3D linear kernels take the field as rows `(nx*ny*nz, ncomp)` (`_rows`). Metal versions are
+   3D linear kernels take the field as rows `(nx*ny*nz, ncomp)` (`_rows`). The linear kernels
+   take float32 markers as they are (`_marker_dtype`); the others get float64 copies. Metal versions are
    not dispatched automatically: get them with `catalog.metal_kernel(name)`.
 6. **Threading.** The Pyccel scatters split markers into contiguous chunks per OpenMP thread,
    each depositing into its own buffer (a band of x-rows/planes when markers are sorted by

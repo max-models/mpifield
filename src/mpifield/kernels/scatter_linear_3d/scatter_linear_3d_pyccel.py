@@ -15,8 +15,12 @@ of one grid per thread; unsorted markers give each thread the whole grid, as
 before. On a periodic x axis the band runs past the last plane (``num_x`` is
 plane 0 again) and is folded back in the sum. Few markers are deposited serially.
 
-``positions`` is ``(3, N)`` and ``values`` ``(components, N)`` (component-major).
+``positions`` is ``(3, N)`` and ``values`` ``(components, N)`` (component-major), both
+float32 or both float64 (the type variable ``S``): the elements are read as double and the
+arithmetic, like the field, is float64.
 """
+
+from typing import TypeVar
 
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
@@ -30,13 +34,16 @@ from mpifield.kernels.linear_cell_pyccel import (
     wrapped_position,
 )
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
 # Fewest markers worth the per-thread buffers.
 MIN_PARALLEL_MARKERS = 20000
 
 
 def _scatter_chunk_3d(
-    positions: "float[:,:]",
-    values: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821
+    values: "S[:,:]",  # noqa: F821
     buffer: "float[:,:]",
     offset: int,
     first_plane: int,
@@ -78,25 +85,25 @@ def _scatter_chunk_3d(
     if num_components == 1:
         # the charge deposit: one value, no loop over components
         for marker in range(first, last):
-            single = values[0, marker]
+            single = float(values[0, marker])
             # a zero-weight marker (a dead one left in storage) deposits nothing,
             # whatever its position (a NaN position times zero would still be NaN)
             if single == 0.0:
                 continue
             rel_x = wrapped_position(
-                (positions[0, marker] - lower_x) * inverse_x, num_x, periodic_x
+                (float(positions[0, marker]) - lower_x) * inverse_x, num_x, periodic_x
             )
             i_left = clamped_left_node(rel_x, last_x)
             fx = cell_fraction(rel_x, i_left)
             i_right = next_node(i_left, wrap_x)
             rel_y = wrapped_position(
-                (positions[1, marker] - lower_y) * inverse_y, num_y, periodic_y
+                (float(positions[1, marker]) - lower_y) * inverse_y, num_y, periodic_y
             )
             j_left = clamped_left_node(rel_y, last_y)
             fy = cell_fraction(rel_y, j_left)
             j_right = next_node(j_left, num_y)
             rel_z = wrapped_position(
-                (positions[2, marker] - lower_z) * inverse_z, num_z, periodic_z
+                (float(positions[2, marker]) - lower_z) * inverse_z, num_z, periodic_z
             )
             k_left = clamped_left_node(rel_z, last_z)
             fz = cell_fraction(rel_z, k_left)
@@ -131,19 +138,19 @@ def _scatter_chunk_3d(
         if not deposit:
             continue
         rel_x = wrapped_position(
-            (positions[0, marker] - lower_x) * inverse_x, num_x, periodic_x
+            (float(positions[0, marker]) - lower_x) * inverse_x, num_x, periodic_x
         )
         i_left = clamped_left_node(rel_x, last_x)
         fx = cell_fraction(rel_x, i_left)
         i_right = next_node(i_left, wrap_x)
         rel_y = wrapped_position(
-            (positions[1, marker] - lower_y) * inverse_y, num_y, periodic_y
+            (float(positions[1, marker]) - lower_y) * inverse_y, num_y, periodic_y
         )
         j_left = clamped_left_node(rel_y, last_y)
         fy = cell_fraction(rel_y, j_left)
         j_right = next_node(j_left, num_y)
         rel_z = wrapped_position(
-            (positions[2, marker] - lower_z) * inverse_z, num_z, periodic_z
+            (float(positions[2, marker]) - lower_z) * inverse_z, num_z, periodic_z
         )
         k_left = clamped_left_node(rel_z, last_z)
         fz = cell_fraction(rel_z, k_left)
@@ -160,7 +167,7 @@ def _scatter_chunk_3d(
         r10 = offset + ((i_right - first_plane) * num_y + j_left) * num_z
         r11 = offset + ((i_right - first_plane) * num_y + j_right) * num_z
         for component in range(num_components):
-            value = values[component, marker]
+            value = float(values[component, marker])
             buffer[r00 + k_left, component] += w00 * gz * value
             buffer[r00 + k_right, component] += w00 * fz * value
             buffer[r01 + k_left, component] += w01 * gz * value
@@ -172,7 +179,7 @@ def _scatter_chunk_3d(
 
 
 def _x_planes(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821
     first: int,
     last: int,
     lower_x: float,
@@ -192,7 +199,7 @@ def _x_planes(
     inverse_x = 1.0 / cell_size_x
     for marker in range(first, last):
         # the left x-node of _scatter_chunk_3d, compared without min/max
-        rel_x = (positions[0, marker] - lower_x) * inverse_x
+        rel_x = (float(positions[0, marker]) - lower_x) * inverse_x
         # a NaN or infinite position (a zero-value marker, which deposits nothing) has
         # no plane: int() of it is undefined in C, and the band would be garbage
         if not (rel_x > -1.0e300 and rel_x < 1.0e300):
@@ -210,8 +217,8 @@ def _x_planes(
 
 
 def scatter_linear_3d(
-    positions: "float[:,:]",
-    values: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821
+    values: "S[:,:]",  # noqa: F821
     field: "float[:,:]",
     lower_x: float,
     lower_y: float,

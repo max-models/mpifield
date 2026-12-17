@@ -4,15 +4,21 @@
 //
 // Linear interpolation of field (nx, components) at the markers into result
 // (components, N); positions are (1, N).
+//
+// A template over the markers' element type Real (positions and result), deduced from
+// the arguments; the field is double in both.  The double instance is the original
+// arithmetic.  The float one reads the field's nodes as float and computes the cell,
+// the weights and the sum in float (GPUs without full float64 throughput run it many
+// times faster).
 
 #include "cunumpy/array_view.cuh"
 #include "mpifield/kernels/linear_cell.cuh"
 
-extern "C" __global__
-void gather_linear_1d(
-    Array2D<double> positions,
+template <typename Real>
+__global__ void gather_linear_1d(
+    Array2D<Real> positions,
     Array2D<double> field,
-    Array2D<double> result,
+    Array2D<Real> result,
     double lower_x,
     double cell_size_x,
     int num_x,
@@ -21,10 +27,10 @@ void gather_linear_1d(
     const long long marker = blockDim.x * (long long)blockIdx.x + threadIdx.x;
     if (marker >= positions.shape[1]) return;
     int i_left, i_right;
-    double fx;
-    mpifield_linear_cell((positions(0, marker) - lower_x) / cell_size_x, num_x,
+    Real fx;
+    mpifield_linear_cell((positions(0, marker) - Real(lower_x)) / Real(cell_size_x), num_x,
                        periodic_x, &i_left, &i_right, &fx);
     for (long long c = 0; c < field.shape[1]; ++c) {
-        result(c, marker) = (1.0 - fx) * field(i_left, c) + fx * field(i_right, c);
+        result(c, marker) = (Real(1) - fx) * Real(field(i_left, c)) + fx * Real(field(i_right, c));
     }
 }
