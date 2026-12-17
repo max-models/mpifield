@@ -15,8 +15,12 @@ one grid per thread; unsorted markers give each thread the whole grid, as before
 On a periodic x axis the band runs past the last row (``num_x`` is row 0 again)
 and is folded back in the sum. Few markers are deposited serially.
 
-``positions`` is ``(2, N)`` and ``values`` ``(components, N)`` (component-major).
+``positions`` is ``(2, N)`` and ``values`` ``(components, N)`` (component-major), both
+float32 or both float64 (the type variable ``S``): the elements are read as double and the
+arithmetic, like the field, is float64.
 """
+
+from typing import TypeVar
 
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
@@ -28,13 +32,16 @@ from mpifield.kernels.linear_cell_pyccel import (
     right_node,
 )
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
 # Fewest markers worth the per-thread buffers.
 MIN_PARALLEL_MARKERS = 20000
 
 
 def _scatter_chunk_2d(
-    positions: "float[:,:]",
-    values: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821
+    values: "S[:,:]",  # noqa: F821
     buffer: "float[:,:,:]",
     offset: int,
     first_plane: int,
@@ -63,7 +70,7 @@ def _scatter_chunk_2d(
         # a zero-weight marker (a dead one left in storage) deposits nothing,
         # whatever its position
         if num_components == 1:
-            single = values[0, marker]
+            single = float(values[0, marker])
             if single == 0.0:
                 continue
         else:
@@ -76,8 +83,8 @@ def _scatter_chunk_2d(
         # the cell and weights along each axis, as in the 3D kernel: inverse
         # spacing, comparisons instead of min/max (calls in Pyccel's C), and
         # the floor modulo only for a periodic position outside [0, n) cells
-        rel_x = (positions[0, marker] - lower_x) * inverse_x
-        rel_y = (positions[1, marker] - lower_y) * inverse_y
+        rel_x = (float(positions[0, marker]) - lower_x) * inverse_x
+        rel_y = (float(positions[1, marker]) - lower_y) * inverse_y
         if periodic_x == 1:
             rel_x = periodic_position(rel_x, num_x)
         i_left = left_node(rel_x, num_x, periodic_x)
@@ -104,7 +111,7 @@ def _scatter_chunk_2d(
             buffer[row_right, j_right, 0] += w_ur * single
         else:
             for component in range(num_components):
-                value = values[component, marker]
+                value = float(values[component, marker])
                 buffer[row_left, j_left, component] += w_ll * value
                 buffer[row_right, j_left, component] += w_lr * value
                 buffer[row_left, j_right, component] += w_ul * value
@@ -112,7 +119,7 @@ def _scatter_chunk_2d(
 
 
 def _x_rows(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821
     first: int,
     last: int,
     lower_x: float,
@@ -132,7 +139,7 @@ def _x_rows(
     inverse_x = 1.0 / cell_size_x
     for marker in range(first, last):
         # the left x-node of _scatter_chunk_2d, compared without min/max
-        rel_x = (positions[0, marker] - lower_x) * inverse_x
+        rel_x = (float(positions[0, marker]) - lower_x) * inverse_x
         # a NaN or infinite position (a zero-value marker, which deposits nothing) has
         # no plane: int() of it is undefined in C, and the band would be garbage
         if not (rel_x > -1.0e300 and rel_x < 1.0e300):
@@ -150,8 +157,8 @@ def _x_rows(
 
 
 def scatter_linear_2d(
-    positions: "float[:,:]",
-    values: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821
+    values: "S[:,:]",  # noqa: F821
     field: "float[:,:,:]",
     lower_x: float,
     lower_y: float,

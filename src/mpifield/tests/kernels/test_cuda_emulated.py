@@ -53,6 +53,8 @@ inline unsigned long long atomicCAS(unsigned long long* p, unsigned long long co
 inline unsigned __match_any_sync(unsigned, unsigned long long) { return 1u << (threadIdx.x & 31); }
 inline double __shfl_sync(unsigned, double v, int) { return v; }
 inline double __shfl_xor_sync(unsigned, double v, int) { return v; }
+inline float __shfl_sync(unsigned, float v, int) { return v; }
+inline float __shfl_xor_sync(unsigned, float v, int) { return v; }
 inline int __ffs(unsigned v) { return __builtin_ffs((int)v); }
 """
 
@@ -65,6 +67,8 @@ def _c_type(array):
     """The C type of ``array``'s elements (``int`` for int32, e.g. stencil row maps)."""
     if array.dtype == np.int32:
         return "int"
+    if array.dtype == np.float32:
+        return "float"
     return C_TYPES[array.dtype.kind]
 
 
@@ -797,3 +801,59 @@ def test_clamped_axes_in_the_cuda_spline_kernels(tmp_path, ndim, degree):
         ["edges"],
     )
     np.testing.assert_allclose(result, expected, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("ndim", "periodic"),
+    [
+        (2, (0, 0)),
+        (2, (1, 0)),
+        (2, (1, 1)),
+        (3, (0, 0, 0)),
+        (3, (0, 1, 1)),
+        (3, (1, 1, 1)),
+    ],
+)
+def test_the_float32_linear_deposits_agree_with_the_pyccel_ones(
+    tmp_path, ndim, periodic
+):
+    """The CUDA float instance (float arithmetic) against Pyccel's (double arithmetic)."""
+    rng = np.random.default_rng(9)
+    n, ncomp = 300, 2
+    shape = (9, 7) if ndim == 2 else (5, 4, 6)
+    lower = np.array([0.0, -1.0, 2.0])[:ndim]
+    spacing = np.array([0.25, 0.5, 0.1])[:ndim]
+    upper = lower + spacing * np.array(shape)
+    points = np.ascontiguousarray(
+        rng.uniform(lower - 0.3, upper + 0.3, (n, ndim)).T, dtype=np.float32
+    )
+    values = rng.normal(size=(ncomp, n)).astype(np.float32)
+    values[:, ::5] = 0.0
+    nodes = (int(np.prod(shape)), ncomp) if ndim == 3 else (*shape, ncomp)
+    geometry = (
+        *(float(v) for v in lower),
+        *(float(v) for v in spacing),
+        *shape,
+        *(int(p) for p in periodic),
+    )
+    name = f"scatter_linear_{ndim}d"
+    expected = np.zeros(nodes)
+    KERNELS[name].host_kernel.kernel.get("pyccel")(points, values, expected, *geometry)
+    arrays = {"positions": points, "values": values, "field": np.zeros(nodes)}
+    call = (
+        n,
+        f"{name}(positions_view, values_view, field_view, "
+        + ", ".join(repr(v) for v in geometry)
+        + ")",
+    )
+    (result,) = _run(
+        tmp_path,
+        KERNELS[name].cuda_kernel,
+        arrays,
+        {"positions": 2, "values": 2, "field": len(nodes)},
+        call,
+        ["field"],
+    )
+    scale = np.abs(expected).max()
+    np.testing.assert_allclose(result, expected, rtol=0, atol=1e-5 * scale)
+    assert not np.array_equal(result, expected)  # float arithmetic, not double

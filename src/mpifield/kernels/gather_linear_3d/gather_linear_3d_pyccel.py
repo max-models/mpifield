@@ -5,6 +5,8 @@ this file is the CUDA version (GPU), with the same arguments.  Both are loaded
 by `mpifield.kernels.catalog`; this file is compiled with Pyccel there.
 """
 
+from typing import TypeVar
+
 from mpifield.kernels.linear_cell_pyccel import (
     cell_fraction,
     left_node,
@@ -12,11 +14,15 @@ from mpifield.kernels.linear_cell_pyccel import (
     right_node,
 )
 
+# The markers' element type (positions and result): float32 or float64 (the field and
+# the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
 
 def gather_linear_3d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821
     field: "float[:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821
     lower_x: float,
     lower_y: float,
     lower_z: float,
@@ -48,19 +54,19 @@ def gather_linear_3d(
     #$ omp parallel for private(rel_x, i_left, i_right, fx, rel_y, j_left, j_right, fy, rel_z, k_left, k_right, fz, component, gx, gy, gz, w00, w01, w10, w11, r00, r01, r10, r11, s00, s01, s10, s11) schedule(dynamic, 2048)
     # fmt: on
     for marker in range(num_markers):
-        rel_x = (positions[0, marker] - lower_x) * inverse_x
+        rel_x = (float(positions[0, marker]) - lower_x) * inverse_x
         if periodic_x == 1:
             rel_x = periodic_position(rel_x, num_x)
         i_left = left_node(rel_x, num_x, periodic_x)
         i_right = right_node(i_left, num_x, periodic_x)
         fx = cell_fraction(rel_x, i_left)
-        rel_y = (positions[1, marker] - lower_y) * inverse_y
+        rel_y = (float(positions[1, marker]) - lower_y) * inverse_y
         if periodic_y == 1:
             rel_y = periodic_position(rel_y, num_y)
         j_left = left_node(rel_y, num_y, periodic_y)
         j_right = right_node(j_left, num_y, periodic_y)
         fy = cell_fraction(rel_y, j_left)
-        rel_z = (positions[2, marker] - lower_z) * inverse_z
+        rel_z = (float(positions[2, marker]) - lower_z) * inverse_z
         if periodic_z == 1:
             rel_z = periodic_position(rel_z, num_z)
         k_left = left_node(rel_z, num_z, periodic_z)
