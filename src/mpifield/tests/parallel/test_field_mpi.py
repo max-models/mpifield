@@ -604,7 +604,7 @@ def test_moving_the_cuts_keeps_the_values_and_the_gather() -> None:
 
 @pytest.mark.mpi(min_size=2)
 def test_a_field_on_a_cut_grid_takes_its_blocks() -> None:
-    from simgeometry.grid import Grid
+    from mpiarray.grid import Grid
 
     comm = MPI.COMM_WORLD
     size = comm.Get_size()

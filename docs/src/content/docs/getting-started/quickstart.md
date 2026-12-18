@@ -8,7 +8,7 @@ First, ensure that `mpifield` is [installed](/mpifield/getting-started/installat
 
 ## A field
 
-A `Field` is a uniform grid (a simgeometry `Grid`) with values on its nodes:
+A `Field` is a uniform grid (an mpiarray `Grid`) with values on its nodes:
 
 ```python
 import numpy as np

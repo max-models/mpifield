@@ -35,7 +35,6 @@ dependencies = [
   # xarray's linear interpolation in Field.evaluate
   "scipy",
   "scope-profiler>=0.7.5",
-  "simgeometry>=0.1.1",
   "xarray",
 ]
 optional-dependencies.dev = [
@@ -53,13 +52,16 @@ optional-dependencies.docs = [
   "matplotlib>=3.10.9",
   "nbclient>=0.11",
   "nbformat>=5.11.1",
+  # the shapes of the tutorials
+  "simgeometry>=0.1.1",
 ]
 optional-dependencies.gpu = [ "cupy-cuda12x" ]
 optional-dependencies.metal = [ "mlx; sys_platform == 'darwin' and platform_machine == 'arm64'" ]
 optional-dependencies.mpi = [ "mpi4py" ]
 # Field.plot draws with plasma-plots
 optional-dependencies.plot = [ "matplotlib>=3.10", "plasma-plots>=0.2.5" ]
-optional-dependencies.test = [ "methodcard[symbolic]", "mpifield[plot]", "pytest", "pytest-cov", "pytest-mpi" ]
+# simgeometry: the shapes of the tests (Field.set_inside takes any shape with contains_points)
+optional-dependencies.test = [ "methodcard[symbolic]", "mpifield[plot]", "pytest", "pytest-cov", "pytest-mpi", "simgeometry>=0.1.1" ]
 urls.Source = "https://github.com/max-models/mpifield"
 
 [project.entry-points."cunumpy.kernels"]
@@ -121,7 +123,7 @@ report.show_missing = true
 cunumpy = { git = "https://github.com/max-models/cunumpy", branch = "devel" }
 maybempi = { git = "https://github.com/max-models/maybempi", branch = "devel" }
 methodcard = { git = "https://github.com/max-models/methodcard", branch = "devel" }
-mpiarray = { git = "https://github.com/max-models/mpiarray", branch = "devel" }
+mpiarray = { git = "https://github.com/max-models/mpiarray", branch = "max/modest-pasteur-clkf6y" }
 plasma-plots = { git = "https://github.com/max-models/plasma-plots", branch = "devel" }
 scope-profiler = { git = "https://github.com/max-models/scope-profiler", branch = "devel" }
-simgeometry = { git = "https://github.com/max-models/simgeometry", branch = "devel" }
+simgeometry = { git = "https://github.com/max-models/simgeometry", branch = "max/modest-pasteur-clkf6y" }

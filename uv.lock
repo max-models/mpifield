@@ -2447,10 +2447,11 @@ wheels = [
 [[package]]
 name = "mpiarray"
 version = "0.2.1"
-source = { git = "https://github.com/max-models/mpiarray?branch=devel#abeddca6e0bbc962101f6acc76119d919a858746" }
+source = { git = "https://github.com/max-models/mpiarray?branch=max%2Fmodest-pasteur-clkf6y#49b67c2e1c34840d0ff2f5e5d8b926f9639fb80f" }
 dependencies = [
     { name = "cunumpy" },
     { name = "maybempi" },
+    { name = "methodcard" },
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -2474,7 +2475,6 @@ dependencies = [
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "scope-profiler" },
-    { name = "simgeometry" },
     { name = "xarray", version = "2025.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "xarray", version = "2026.9.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
@@ -2498,6 +2498,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-mpi" },
     { name = "ruff" },
+    { name = "simgeometry" },
 ]
 docs = [
     { name = "griffe" },
@@ -2508,6 +2509,7 @@ docs = [
     { name = "nbclient" },
     { name = "nbformat" },
     { name = "plasma-plots" },
+    { name = "simgeometry" },
 ]
 gpu = [
     { name = "cupy-cuda12x" },
@@ -2531,6 +2533,7 @@ test = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-mpi" },
+    { name = "simgeometry" },
 ]
 
 [package.metadata]
@@ -2547,7 +2550,7 @@ requires-dist = [
     { name = "methodcard", extras = ["symbolic"], marker = "extra == 'test'", git = "https://github.com/max-models/methodcard?branch=devel" },
     { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'metal'" },
     { name = "mpi4py", marker = "extra == 'mpi'" },
-    { name = "mpiarray", git = "https://github.com/max-models/mpiarray?branch=devel" },
+    { name = "mpiarray", git = "https://github.com/max-models/mpiarray?branch=max%2Fmodest-pasteur-clkf6y" },
     { name = "mpifield", extras = ["docs", "test"], marker = "extra == 'dev'" },
     { name = "mpifield", extras = ["plot"], marker = "extra == 'docs'" },
     { name = "mpifield", extras = ["plot"], marker = "extra == 'test'" },
@@ -2565,7 +2568,8 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'" },
     { name = "scipy" },
     { name = "scope-profiler", git = "https://github.com/max-models/scope-profiler?branch=devel" },
-    { name = "simgeometry", git = "https://github.com/max-models/simgeometry?branch=devel" },
+    { name = "simgeometry", marker = "extra == 'docs'", git = "https://github.com/max-models/simgeometry?branch=max%2Fmodest-pasteur-clkf6y" },
+    { name = "simgeometry", marker = "extra == 'test'", git = "https://github.com/max-models/simgeometry?branch=max%2Fmodest-pasteur-clkf6y" },
     { name = "xarray" },
 ]
 provides-extras = ["dev", "docs", "gpu", "metal", "mpi", "plot", "test"]
@@ -4269,7 +4273,7 @@ wheels = [
 [[package]]
 name = "simgeometry"
 version = "0.2.1"
-source = { git = "https://github.com/max-models/simgeometry?branch=devel#e7f5335121c33dd1baae2e2a8db4f01640714dd8" }
+source = { git = "https://github.com/max-models/simgeometry?branch=max%2Fmodest-pasteur-clkf6y#02dd9e6c4a69f42e2caa0499a488c0731b4aec44" }
 dependencies = [
     { name = "cunumpy" },
     { name = "maybempi" },

@@ -5,6 +5,13 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `Field` is an `mpiarray.grid.Grid` (the grid and its decomposition moved from simgeometry
+  to mpiarray). simgeometry is no longer a runtime dependency: `Field.set_inside` takes any
+  shape with `contains_points`; the tests and tutorials install it through the `test` and
+  `docs` extras.
+
 ### Added
 
 - The 2D and 3D linear deposits and the 1D, 2D and 3D linear gathers take float32 markers

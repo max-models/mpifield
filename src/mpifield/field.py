@@ -1,6 +1,6 @@
 """A field on the nodes of a uniform grid, split over MPI ranks, with gather and scatter.
 
-`Field` is a `simgeometry.grid.Grid` holding an
+`Field` is an `mpiarray.grid.Grid` holding an
 `mpiarray.DistributedArray` of shape ``num_gridpoints + (num_components,)``:
 the grid axes are split over the ranks' process grid with ``num_ghost_points`` halo
 nodes, the component axis is never split. On it:
@@ -32,7 +32,7 @@ import scope_profiler as sp
 from maybempi import MPI
 from methodcard import method
 from mpiarray import DistributedArray
-from simgeometry.grid import Grid
+from mpiarray.grid import Grid
 
 from mpifield import _method_checks
 from mpifield._profiling import PROFILE_TAGS
@@ -41,7 +41,7 @@ from mpifield.weighting import LINEAR, Weighting
 
 if TYPE_CHECKING:
     import xarray as xr
-    from simgeometry.domain_decomposition import DomainDecomposition
+    from mpiarray.domain_decomposition import DomainDecomposition
     from simgeometry.shapes import Shape
     from typing_extensions import Self
 
@@ -75,7 +75,7 @@ class Field(Grid):
     ``lower_bound`` to ``upper_bound`` on a bounded axis;
     on a periodic axis the last node neighbours the first, so there are
     ``num_gridpoints`` cells over the length. ``comm`` and ``domain_decomposition``
-    split the grid axes over the ranks as `simgeometry.grid.Grid` does; each
+    split the grid axes over the ranks as `mpiarray.grid.Grid` does; each
     rank stores its block with ``num_ghost_points`` halo nodes on every side
     (`local_with_halos`). Without ``comm`` every rank holds the whole field.
 
@@ -98,7 +98,7 @@ class Field(Grid):
 
     @staticmethod
     def _decomposition_of(grid: Grid) -> DomainDecomposition:
-        """The domain decomposition of ``grid`` (simgeometry types it loosely)."""
+        """The domain decomposition of ``grid`` (mpiarray types it loosely)."""
         return cast("DomainDecomposition", grid.domain_decomposition_class)
 
     def _layout(
@@ -218,7 +218,7 @@ class Field(Grid):
         },
         assumptions=(
             "$s_d$ the first owned global node, $n_d$ the owned nodes, $n_h$ the halo width; the edge terms only with `inside_domain` (the grid of `scatter` and `gather`)",
-            r"on a periodic axis the last node is one spacing before $x^{\mathrm{hi}}_d$ and neighbours node 0 (simgeometry's `Grid`)",
+            r"on a periodic axis the last node is one spacing before $x^{\mathrm{hi}}_d$ and neighbours node 0 (mpiarray's `Grid`)",
             r"with halo nodes the kernels see a bounded block, and the halos hold the wrapped-around nodes: on a split periodic axis the markers must already lie in $[x^{\mathrm{lo}}, x^{\mathrm{hi}})$",
             "a split field needs at least `weighting.halo` halo nodes",
         ),
@@ -256,7 +256,7 @@ class Field(Grid):
         """Move this field to blocks cut at ``cuts`` (``None``: the even split); collective.
 
         ``cuts`` are per axis ``None`` or the node indices ``(0, c1, ..., n)``
-        where the blocks start and end (simgeometry's
+        where the blocks start and end (mpiarray's
         ``DomainDecomposition.set_node_cuts``, e.g. from
         ``balanced_node_cuts``). The values move to the ranks of their new
         blocks (``DistributedArray.redistribute``); the halos are filled again

@@ -6,7 +6,7 @@ halo nodes, and moves values between the nodes and the markers of a particle cod
 markers, with B-spline weightings of degree 1 to 3, plus the edge (1-form), face and cell
 weightings that go with them for charge-conserving schemes. It solves no field equation. It
 builds on cunumpy (kernels, CPU/GPU arrays), mpiarray (distributed storage and halos),
-simgeometry (the `Grid` base class, decomposition, shapes), maybempi, methodcard (method cards)
+mpiarray (also the `Grid` base class and its decomposition), simgeometry (shapes, in the tests and tutorials only), maybempi, methodcard (method cards)
 and scope-profiler; plasma-plots draws `Field.plot`. Its users are picnic (its `Field` was moved
 here; picnic's own Pyccel pushers import mpifield's inline cell functions), patchwork (block
 kernels, `Splines`, `BlockGrid`, `bsplines`), beamtracer and byob (`Field` only).
@@ -57,7 +57,7 @@ Kernel folders (36 in the catalog, plus 2 host-only): `gather_/scatter_` x `line
 
 | Object | File | What it is | Key members |
 |---|---|---|---|
-| `Field` | `field.py` | A `simgeometry.grid.Grid` with an `mpiarray.DistributedArray` of shape `num_gridpoints + (num_components,)`; grid axes split over ranks with `num_ghost_points` halos, component axis never split | `__init__`, `on_grid`, `from_array`, `set_field_data`, `get_field_data`, `local`, `local_with_halos`, `to_numpy`, `fill_halos`, `exchange_halos`, `gather`, `scatter`, `deposit_density`, `node_volumes`, `block_grid`, `gradient`, `cross`/`dot`/`magnitude`, `smooth*`, `sum/mean/min/max`, `set_inside`, `evaluate`, `plot`, `export`/`load` |
+| `Field` | `field.py` | An `mpiarray.grid.Grid` with an `mpiarray.DistributedArray` of shape `num_gridpoints + (num_components,)`; grid axes split over ranks with `num_ghost_points` halos, component axis never split | `__init__`, `on_grid`, `from_array`, `set_field_data`, `get_field_data`, `local`, `local_with_halos`, `to_numpy`, `fill_halos`, `exchange_halos`, `gather`, `scatter`, `deposit_density`, `node_volumes`, `block_grid`, `gradient`, `cross`/`dot`/`magnitude`, `smooth*`, `sum/mean/min/max`, `set_inside`, `evaluate`, `plot`, `export`/`load` |
 | `Weighting` | `weighting.py` | Frozen dataclass: `scatter` and `gather` dicts `{ndim: kernel}`, `halo`, `degree`, `clamps` | `scatter_block`, `gather_block`, `scatter_kernel`, `gather_kernel` |
 | `LINEAR`, `QUADRATIC`, `CUBIC` | `weighting.py` | Built-in node weightings, degree 1/2/3, halo 1/2/2. CUBIC runs the `*_spline_*` kernels with degree 3 (`_WithDegree`) | |
 | `EdgeWeighting` | `edges.py` | Edge gather and path deposit on edge fields `num_nodes + (ndim,)` (line integrals) | `gather_block`, `deposit_paths_block`, `gradient_block` (discrete G), `divergence_block` (G^T) |
@@ -72,8 +72,8 @@ Kernel folders (36 in the catalog, plus 2 host-only): `gather_/scatter_` x `line
 
 1. **Construction.** `Field(ndim, lower_bound, upper_bound, num_gridpoints, num_components,
    comm, num_ghost_points, domain_decomposition, periodic)` calls `Grid.__init__`
-   (simgeometry) and allocates `mpa.zeros(layout=self._layout(...))`: halos on the grid axes
-   only. `Field.on_grid(grid)` builds one from a simgeometry grid, split only when the grid's
+   (mpiarray) and allocates `mpa.zeros(layout=self._layout(...))`: halos on the grid axes
+   only. `Field.on_grid(grid)` builds one from an mpiarray grid, split only when the grid's
    decomposition has more than one process (then `num_ghost_points=1` by default).
 2. **Setting data.** `set_field_data` takes a scalar, a global array (each rank copies its
    own nodes), a `DistributedArray` with the same split, or an array of the stored block's
