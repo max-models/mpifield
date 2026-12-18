@@ -50,7 +50,7 @@ phi.plot(name="potential", units="V")  # through plasma-plots
 
 ## What is in it
 
-- `Field`: construction (`Field(...)`, `from_array`, `on_grid` for a simgeometry grid),
+- `Field`: construction (`Field(...)`, `from_array`, `on_grid` for an mpiarray grid),
   data access (`set_field_data`, `local`, `local_with_halos`, `to_numpy`), halo exchange
   (`fill_halos`, `exchange_halos`), gather and scatter (`gather`, `scatter`), arithmetic and
   ufuncs (a scalar field broadcasts over a vector field's

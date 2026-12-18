@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from simgeometry.grid import Grid
+from mpiarray.grid import Grid
 
 from mpifield import Field
 
