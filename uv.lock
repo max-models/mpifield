@@ -2447,7 +2447,7 @@ wheels = [
 [[package]]
 name = "mpiarray"
 version = "0.2.1"
-source = { git = "https://github.com/max-models/mpiarray?branch=max%2Fmodest-pasteur-clkf6y#49b67c2e1c34840d0ff2f5e5d8b926f9639fb80f" }
+source = { git = "https://github.com/max-models/mpiarray?branch=devel#85f41ec355d6732d324b4500ac7f9dcc25d15507" }
 dependencies = [
     { name = "cunumpy" },
     { name = "maybempi" },
@@ -2550,7 +2550,7 @@ requires-dist = [
     { name = "methodcard", extras = ["symbolic"], marker = "extra == 'test'", git = "https://github.com/max-models/methodcard?branch=devel" },
     { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'metal'" },
     { name = "mpi4py", marker = "extra == 'mpi'" },
-    { name = "mpiarray", git = "https://github.com/max-models/mpiarray?branch=max%2Fmodest-pasteur-clkf6y" },
+    { name = "mpiarray", git = "https://github.com/max-models/mpiarray?branch=devel" },
     { name = "mpifield", extras = ["docs", "test"], marker = "extra == 'dev'" },
     { name = "mpifield", extras = ["plot"], marker = "extra == 'docs'" },
     { name = "mpifield", extras = ["plot"], marker = "extra == 'test'" },
@@ -2568,8 +2568,8 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'" },
     { name = "scipy" },
     { name = "scope-profiler", git = "https://github.com/max-models/scope-profiler?branch=devel" },
-    { name = "simgeometry", marker = "extra == 'docs'", git = "https://github.com/max-models/simgeometry?branch=max%2Fmodest-pasteur-clkf6y" },
-    { name = "simgeometry", marker = "extra == 'test'", git = "https://github.com/max-models/simgeometry?branch=max%2Fmodest-pasteur-clkf6y" },
+    { name = "simgeometry", marker = "extra == 'docs'", git = "https://github.com/max-models/simgeometry?branch=devel" },
+    { name = "simgeometry", marker = "extra == 'test'", git = "https://github.com/max-models/simgeometry?branch=devel" },
     { name = "xarray" },
 ]
 provides-extras = ["dev", "docs", "gpu", "metal", "mpi", "plot", "test"]
@@ -4273,7 +4273,7 @@ wheels = [
 [[package]]
 name = "simgeometry"
 version = "0.2.1"
-source = { git = "https://github.com/max-models/simgeometry?branch=max%2Fmodest-pasteur-clkf6y#02dd9e6c4a69f42e2caa0499a488c0731b4aec44" }
+source = { git = "https://github.com/max-models/simgeometry?branch=devel#31105179b8328c66d603a22e720ab7e99386be47" }
 dependencies = [
     { name = "cunumpy" },
     { name = "maybempi" },
