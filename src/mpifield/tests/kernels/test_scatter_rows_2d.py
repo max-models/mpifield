@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 import textwrap
 
 import numpy as np
@@ -13,6 +10,7 @@ import pytest
 from mpifield import LINEAR, BlockGrid
 from mpifield.kernels.catalog import KERNELS
 from mpifield.kernels.scatter_rows_2d import kernel as scatter_rows_2d
+from mpifield.tests.kernels._serial import run_serial_python
 
 SHAPE = (7, 6)
 
@@ -84,8 +82,5 @@ def test_the_c_version_on_several_threads():
         np.testing.assert_allclose(field, expected, rtol=1e-12, atol=1e-12)
         """
     )
-    env = {**os.environ, "OMP_NUM_THREADS": "3"}
-    result = subprocess.run(
-        [sys.executable, "-c", code], env=env, capture_output=True, text=True
-    )
+    result = run_serial_python(code, env={"OMP_NUM_THREADS": "3"})
     assert result.returncode == 0, result.stderr

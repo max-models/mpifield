@@ -12,8 +12,6 @@ import ast
 import importlib
 import importlib.util
 import re
-import subprocess
-import sys
 import textwrap
 from pathlib import Path
 
@@ -28,6 +26,7 @@ from mpifield.kernels.catalog import (
     METAL_KERNEL_NAMES,
     metal_kernel,
 )
+from mpifield.tests.kernels._serial import run_serial_python
 
 
 def _folder(name):
@@ -220,4 +219,5 @@ def test_kernels_import_and_run_numpy_without_pyccel():
         assert not any(key.split(".")[0] == "pyccel" for key in sys.modules)
         """
     )
-    subprocess.run([sys.executable, "-c", code], check=True)
+    result = run_serial_python(code)
+    assert result.returncode == 0, result.stderr
