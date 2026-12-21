@@ -81,7 +81,7 @@ def test_scatter_block_keeps_float32_markers_for_the_1d_linear_deposit():
     np.testing.assert_allclose(
         field[:, 0] + 0.5, _float64_field(positions, values, args), rtol=1e-13
     )
-    # a deposit without a float32 instance gets float64 copies
+    # a deposit with float64 positions and values stays float64
     quadratic = np.zeros((args[2], 1))
     QUADRATIC.scatter_block(positions[None], values[None], quadratic, grid)
     assert quadratic.sum() == pytest.approx(float(values[np.isfinite(positions)].sum()))

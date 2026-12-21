@@ -187,7 +187,7 @@ def test_scatter_block_keeps_float32_markers(monkeypatch, ndim):
     assert given is positions
     assert given_values.dtype == np.float32
     assert np.shares_memory(given_values, values)
-    # a deposit without a float32 instance gets float64 copies
+    # a deposit with float64 values copies the float32 positions to float64
     quadratic = np.zeros((*SHAPES[ndim], NCOMP))
     QUADRATIC.scatter_block(positions, values, quadratic, _grid(ndim, periodic))
     np.testing.assert_allclose(quadratic.sum(), values.astype(float).sum())

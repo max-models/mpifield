@@ -8,11 +8,11 @@
 #include "mpifield/kernels/linear_cell.cuh"
 #include "mpifield/kernels/whitney_cell.cuh"
 
-extern "C" __global__
-void gather_edges_2d(
-    Array2D<double> positions,
+template <typename Real>
+__global__ void gather_edges_2d(
+    Array2D<Real> positions,
     Array3D<double> edges,
-    Array2D<double> result,
+    Array2D<Real> result,
     double lower_x,
     double lower_y,
     double cell_size_x,
@@ -25,13 +25,13 @@ void gather_edges_2d(
     const long long marker = blockDim.x * (long long)blockIdx.x + threadIdx.x;
     if (marker >= positions.shape[1]) return;
     int i0, i1, j0, j1;
-    double fx, fy;
-    mpifield_linear_cell((positions(0, marker) - lower_x) / cell_size_x, num_x,
+    Real fx, fy;
+    mpifield_linear_cell((positions(0, marker) - Real(lower_x)) / Real(cell_size_x), num_x,
                          periodic_x, &i0, &i1, &fx);
-    mpifield_linear_cell((positions(1, marker) - lower_y) / cell_size_y, num_y,
+    mpifield_linear_cell((positions(1, marker) - Real(lower_y)) / Real(cell_size_y), num_y,
                          periodic_y, &j0, &j1, &fy);
-    result(0, marker) = (mpifield_edge_weight(fy, 0) * edges(i0, j0, 0)
-                         + mpifield_edge_weight(fy, 1) * edges(i0, j1, 0)) / cell_size_x;
-    result(1, marker) = (mpifield_edge_weight(fx, 0) * edges(i0, j0, 1)
-                         + mpifield_edge_weight(fx, 1) * edges(i1, j0, 1)) / cell_size_y;
+    result(0, marker) = (mpifield_edge_weight(fy, 0) * Real(edges(i0, j0, 0))
+                         + mpifield_edge_weight(fy, 1) * Real(edges(i0, j1, 0))) / Real(cell_size_x);
+    result(1, marker) = (mpifield_edge_weight(fx, 0) * Real(edges(i0, j0, 1))
+                         + mpifield_edge_weight(fx, 1) * Real(edges(i1, j0, 1))) / Real(cell_size_y);
 }

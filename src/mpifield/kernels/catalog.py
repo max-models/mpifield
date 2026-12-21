@@ -33,10 +33,11 @@ kernel convention; the linear 1D deposit takes one component (``(N,)`` markers, 
 ``(nx,)`` grid) and the linear 3D kernels the grid as rows ``(nx * ny * nz, ncomp)``.
 
 Marker arrays are component-major: positions ``(ndim, N)``, gather results and
-scatter values ``(ncomp, N)``. The linear kernels take float32 or float64 marker arrays
-(one element type for a call; the field is float64): their Pyccel and C versions compute in
-double, their CUDA versions are templates whose float instance computes in float. Grid fields are ``num_gridpoints + (ncomp,)``; the linear
-3D kernels take them flattened to ``(nx * ny * nz, ncomp)`` rows.
+scatter values ``(ncomp, N)``. The kernels take float32 or float64 marker arrays (one
+element type for a call; the field is float64): their Pyccel and C versions compute in
+double, their CUDA versions are templates whose float instance computes in float. Grid
+fields are ``num_gridpoints + (ncomp,)``; the linear 3D kernels take them flattened to
+``(nx * ny * nz, ncomp)`` rows.
 """
 
 from __future__ import annotations
