@@ -9,6 +9,8 @@ A marker whose values are all zero deposits nothing.
 ``positions`` is ``(3, N)``, ``values`` ``(components, N)`` and ``field`` ``(nx, ny, nz, components)``.
 """
 
+from typing import TypeVar
+
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
 
@@ -21,9 +23,13 @@ MIN_PARALLEL_MARKERS = 20000
 MAX_BUFFER_VALUES = 16777216
 
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
+
 def _scatter_chunk_3d(
-    positions: "float[:,:]",
-    values: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
+    values: "S[:,:]",  # noqa: F821,
     buffer: "float[:,:,:,:]",
     offset: int,
     first: int,
@@ -60,30 +66,30 @@ def _scatter_chunk_3d(
     for marker in range(first, last):
         deposit = False
         for component in range(num_components):
-            if values[component, marker] != 0.0:
+            if float(values[component, marker]) != 0.0:
                 deposit = True
         if not deposit:
             continue
-        rel_x = (positions[0, marker] - lower_x) * inverse_x
+        rel_x = (float(positions[0, marker]) - lower_x) * inverse_x
         if periodic_x != 1:
             if rel_x < 0.0:
                 rel_x = 0.0
             if rel_x > num_x - 1:
                 rel_x = num_x - 1.0
-        rel_y = (positions[1, marker] - lower_y) * inverse_y
+        rel_y = (float(positions[1, marker]) - lower_y) * inverse_y
         if periodic_y != 1:
             if rel_y < 0.0:
                 rel_y = 0.0
             if rel_y > num_y - 1:
                 rel_y = num_y - 1.0
-        rel_z = (positions[2, marker] - lower_z) * inverse_z
+        rel_z = (float(positions[2, marker]) - lower_z) * inverse_z
         if periodic_z != 1:
             if rel_z < 0.0:
                 rel_z = 0.0
             if rel_z > num_z - 1:
                 rel_z = num_z - 1.0
         for component in range(num_components):
-            value = values[component, marker]
+            value = float(values[component, marker])
             if staggered(form, 3, component, 0) == 1:
                 along_stencil(
                     rel_x, num_x, periodic_x, degree, index_x, weight_x, exists_x
@@ -129,8 +135,8 @@ def _scatter_chunk_3d(
 
 
 def scatter_forms_spline_3d(
-    positions: "float[:,:]",
-    values: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
+    values: "S[:,:]",  # noqa: F821,
     field: "float[:,:,:,:]",
     lower_x: float,
     lower_y: float,

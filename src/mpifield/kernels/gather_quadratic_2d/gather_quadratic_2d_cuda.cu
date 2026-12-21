@@ -8,11 +8,11 @@
 #include "cunumpy/array_view.cuh"
 #include "mpifield/kernels/quadratic_cell.cuh"
 
-extern "C" __global__
-void gather_quadratic_2d(
-    Array2D<double> positions,
+template <typename Real>
+__global__ void gather_quadratic_2d(
+    Array2D<Real> positions,
     Array3D<double> field,
-    Array2D<double> result,
+    Array2D<Real> result,
     double lower_x,
     double lower_y,
     double cell_size_x,
@@ -25,18 +25,18 @@ void gather_quadratic_2d(
     const long long marker = blockDim.x * (long long)blockIdx.x + threadIdx.x;
     if (marker >= positions.shape[1]) return;
     int node_x[3];
-    double weight_x[3];
+    Real weight_x[3];
     int node_y[3];
-    double weight_y[3];
-    mpifield_quadratic_cell((positions(0, marker) - lower_x) / cell_size_x,
+    Real weight_y[3];
+    mpifield_quadratic_cell((positions(0, marker) - Real(lower_x)) / Real(cell_size_x),
                             num_x, periodic_x, node_x, weight_x);
-    mpifield_quadratic_cell((positions(1, marker) - lower_y) / cell_size_y,
+    mpifield_quadratic_cell((positions(1, marker) - Real(lower_y)) / Real(cell_size_y),
                             num_y, periodic_y, node_y, weight_y);
     for (long long c = 0; c < field.shape[2]; ++c) {
-        double total = 0.0;
+        Real total = Real(0.0);
         for (int a = 0; a < 3; ++a)
             for (int b = 0; b < 3; ++b)
-                total += weight_x[a] * weight_y[b] * field(node_x[a], node_y[b], c);
+                total += weight_x[a] * weight_y[b] * Real(field(node_x[a], node_y[b], c));
         result(c, marker) = total;
     }
 }

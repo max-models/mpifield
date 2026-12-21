@@ -9,11 +9,11 @@
 #include "mpifield/kernels/linear_cell.cuh"
 #include "mpifield/kernels/whitney_cell.cuh"
 
-extern "C" __global__
-void deposit_paths_2d(
-    Array2D<double> start,
-    Array2D<double> end,
-    Array1D<double> charges,
+template <typename Real>
+__global__ void deposit_paths_2d(
+    Array2D<Real> start,
+    Array2D<Real> end,
+    Array1D<Real> charges,
     Array3D<double> edges,
     double lower_x,
     double lower_y,
@@ -26,30 +26,30 @@ void deposit_paths_2d(
 ) {
     const long long path = blockDim.x * (long long)blockIdx.x + threadIdx.x;
     if (path >= charges.shape[0]) return;
-    const double q = charges(path);
-    if (q == 0.0) return;
-    const double ax = (start(0, path) - lower_x) / cell_size_x;
-    const double ay = (start(1, path) - lower_y) / cell_size_y;
-    const double bx = (end(0, path) - lower_x) / cell_size_x;
-    const double by = (end(1, path) - lower_y) / cell_size_y;
-    if (!(ax > -1.0e300 && ax < 1.0e300 && ay > -1.0e300 && ay < 1.0e300
-          && bx > -1.0e300 && bx < 1.0e300 && by > -1.0e300 && by < 1.0e300)) return;
-    const double dx = bx - ax;
-    const double dy = by - ay;
-    double plane_x, step_x, plane_y, step_y;
+    const Real q = charges(path);
+    if (q == Real(0.0)) return;
+    const Real ax = (start(0, path) - Real(lower_x)) / Real(cell_size_x);
+    const Real ay = (start(1, path) - Real(lower_y)) / Real(cell_size_y);
+    const Real bx = (end(0, path) - Real(lower_x)) / Real(cell_size_x);
+    const Real by = (end(1, path) - Real(lower_y)) / Real(cell_size_y);
+    if (!(ax > -Real(1.0e300) && ax < Real(1.0e300) && ay > -Real(1.0e300) && ay < Real(1.0e300)
+          && bx > -Real(1.0e300) && bx < Real(1.0e300) && by > -Real(1.0e300) && by < Real(1.0e300))) return;
+    const Real dx = bx - ax;
+    const Real dy = by - ay;
+    Real plane_x, step_x, plane_y, step_y;
     mpifield_first_plane(ax, dx, &plane_x, &step_x);
     mpifield_first_plane(ay, dy, &plane_y, &step_y);
-    double time = 0.0;
-    double x0 = mpifield_clamp_to_axis(ax, num_x, periodic_x);
-    double y0 = mpifield_clamp_to_axis(ay, num_y, periodic_y);
-    while (time < 1.0) {
-        const double time_x = mpifield_plane_time(plane_x, ax, dx);
-        const double time_y = mpifield_plane_time(plane_y, ay, dy);
-        double following = 1.0;
+    Real time = Real(0.0);
+    Real x0 = mpifield_clamp_to_axis(ax, num_x, periodic_x);
+    Real y0 = mpifield_clamp_to_axis(ay, num_y, periodic_y);
+    while (time < Real(1.0)) {
+        const Real time_x = mpifield_plane_time(plane_x, ax, dx);
+        const Real time_y = mpifield_plane_time(plane_y, ay, dy);
+        Real following = Real(1.0);
         if (time_x < following) following = time_x;
         if (time_y < following) following = time_y;
-        double x1, y1;
-        if (following < 1.0) {
+        Real x1, y1;
+        if (following < Real(1.0)) {
             x1 = mpifield_clamp_to_axis(ax + following * dx, num_x, periodic_x);
             y1 = mpifield_clamp_to_axis(ay + following * dy, num_y, periodic_y);
         } else {
@@ -59,15 +59,15 @@ void deposit_paths_2d(
         if (time_x <= following) plane_x += step_x;
         if (time_y <= following) plane_y += step_y;
         int i0, i1, j0, j1;
-        double fx, fy;
-        mpifield_linear_cell(0.5 * (x0 + x1), num_x, periodic_x, &i0, &i1, &fx);
-        mpifield_linear_cell(0.5 * (y0 + y1), num_y, periodic_y, &j0, &j1, &fy);
-        const double along_x = q * (x1 - x0);
-        const double along_y = q * (y1 - y0);
-        cunumpy_atomic_add(&edges(i0, j0, 0), mpifield_edge_weight(fy, 0) * along_x);
-        cunumpy_atomic_add(&edges(i0, j1, 0), mpifield_edge_weight(fy, 1) * along_x);
-        cunumpy_atomic_add(&edges(i0, j0, 1), mpifield_edge_weight(fx, 0) * along_y);
-        cunumpy_atomic_add(&edges(i1, j0, 1), mpifield_edge_weight(fx, 1) * along_y);
+        Real fx, fy;
+        mpifield_linear_cell(Real(0.5) * (x0 + x1), num_x, periodic_x, &i0, &i1, &fx);
+        mpifield_linear_cell(Real(0.5) * (y0 + y1), num_y, periodic_y, &j0, &j1, &fy);
+        const Real along_x = q * (x1 - x0);
+        const Real along_y = q * (y1 - y0);
+        cunumpy_atomic_add(&edges(i0, j0, 0), (double)(mpifield_edge_weight(fy, 0) * along_x) );
+        cunumpy_atomic_add(&edges(i0, j1, 0), (double)(mpifield_edge_weight(fy, 1) * along_x) );
+        cunumpy_atomic_add(&edges(i0, j0, 1), (double)(mpifield_edge_weight(fx, 0) * along_y) );
+        cunumpy_atomic_add(&edges(i1, j0, 1), (double)(mpifield_edge_weight(fx, 1) * along_y) );
         time = following;
         x0 = x1;
         y0 = y1;

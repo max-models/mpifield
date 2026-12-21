@@ -12,11 +12,17 @@ markers are split over the threads in contiguous chunks.
 ``(components, N)``.
 """
 
+from typing import TypeVar
+
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
 
 # Fewest markers worth starting the threads for.
 MIN_PARALLEL_MARKERS = 4096
+
+
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
 
 
 def _quadratic_cell(
@@ -49,9 +55,9 @@ def _quadratic_cell(
 
 
 def _gather_chunk_1d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
     field: "float[:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821,
     first: int,
     last: int,
     lower_x: float,
@@ -66,7 +72,7 @@ def _gather_chunk_1d(
     weight_x = np.zeros(3)
     for marker in range(first, last):
         _quadratic_cell(
-            (positions[0, marker] - lower_x) * inverse_x,
+            (float(positions[0, marker]) - lower_x) * inverse_x,
             num_x,
             periodic_x,
             node_x,
@@ -80,9 +86,9 @@ def _gather_chunk_1d(
 
 
 def gather_quadratic_1d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
     field: "float[:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821,
     lower_x: float,
     cell_size_x: float,
     num_x: int,

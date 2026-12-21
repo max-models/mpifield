@@ -8,11 +8,11 @@
 #include "cunumpy/array_view.cuh"
 #include "mpifield/kernels/quadratic_cell.cuh"
 
-extern "C" __global__
-void gather_quadratic_1d(
-    Array2D<double> positions,
+template <typename Real>
+__global__ void gather_quadratic_1d(
+    Array2D<Real> positions,
     Array2D<double> field,
-    Array2D<double> result,
+    Array2D<Real> result,
     double lower_x,
     double cell_size_x,
     int num_x,
@@ -21,12 +21,12 @@ void gather_quadratic_1d(
     const long long marker = blockDim.x * (long long)blockIdx.x + threadIdx.x;
     if (marker >= positions.shape[1]) return;
     int node_x[3];
-    double weight_x[3];
-    mpifield_quadratic_cell((positions(0, marker) - lower_x) / cell_size_x,
+    Real weight_x[3];
+    mpifield_quadratic_cell((positions(0, marker) - Real(lower_x)) / Real(cell_size_x),
                             num_x, periodic_x, node_x, weight_x);
     for (long long c = 0; c < field.shape[1]; ++c) {
-        double total = 0.0;
-        for (int a = 0; a < 3; ++a) total += weight_x[a] * field(node_x[a], c);
+        Real total = Real(0.0);
+        for (int a = 0; a < 3; ++a) total += weight_x[a] * Real(field(node_x[a], c));
         result(c, marker) = total;
     }
 }

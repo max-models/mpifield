@@ -18,6 +18,7 @@ deposited on one thread.
 """
 
 from math import ceil, floor
+from typing import TypeVar
 
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
@@ -29,10 +30,14 @@ from mpifield.kernels.whitney_cell_pyccel import clamp_to_axis, plane_time
 MIN_PARALLEL_PATHS = 20000
 
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
+
 def _deposit_chunk_1d(
-    start: "float[:,:]",
-    end: "float[:,:]",
-    charges: "float[:]",
+    start: "S[:,:]",  # noqa: F821,
+    end: "S[:,:]",  # noqa: F821,
+    charges: "S[:]",  # noqa: F821,
     buffer: "float[:,:,:]",
     slot: int,
     first: int,
@@ -45,11 +50,11 @@ def _deposit_chunk_1d(
     """Deposit the paths ``first`` to ``last`` into ``buffer[slot]``."""
     inverse_x = 1.0 / cell_size_x
     for path in range(first, last):
-        q = charges[path]
+        q = float(charges[path])
         if q == 0.0:
             continue
-        ax = (start[0, path] - lower_x) * inverse_x
-        bx = (end[0, path] - lower_x) * inverse_x
+        ax = (float(start[0, path]) - lower_x) * inverse_x
+        bx = (float(end[0, path]) - lower_x) * inverse_x
         if not (ax > -1.0e300 and ax < 1.0e300 and bx > -1.0e300 and bx < 1.0e300):
             continue
         dx = bx - ax
@@ -78,9 +83,9 @@ def _deposit_chunk_1d(
 
 
 def deposit_paths_1d(
-    start: "float[:,:]",
-    end: "float[:,:]",
-    charges: "float[:]",
+    start: "S[:,:]",  # noqa: F821,
+    end: "S[:,:]",  # noqa: F821,
+    charges: "S[:]",  # noqa: F821,
     edges: "float[:,:]",
     lower_x: float,
     cell_size_x: float,

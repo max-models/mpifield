@@ -857,3 +857,368 @@ def test_the_float32_linear_deposits_agree_with_the_pyccel_ones(
     scale = np.abs(expected).max()
     np.testing.assert_allclose(result, expected, rtol=0, atol=1e-5 * scale)
     assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+
+def _scale_of(expected):
+    return max(float(np.abs(expected).max()), 1.0)
+
+
+def _live_columns(array, mask):
+    """Return the selected columns in a fresh C-ordered array (natural strides)."""
+    out = np.empty((array.shape[0], int(mask.sum())), dtype=array.dtype, order="C")
+    out[...] = array[:, mask]
+    return out
+
+
+@pytest.mark.parametrize(("ndim", "periodic"), QUADRATIC_CASES)
+def test_the_float32_quadratic_kernels_agree_with_pyccel(tmp_path, ndim, periodic):
+    case = _quadratic_case(ndim, 60)
+    points = case["points"].astype(np.float32)
+    values = case["values"].astype(np.float32)
+    values[:, ::7] = 0.0
+    points[:, ::7] = np.nan  # dead markers may sit anywhere
+    geometry = ", ".join(
+        [repr(float(v)) for v in case["lower"]]
+        + [repr(float(v)) for v in case["spacing"]]
+        + [str(v) for v in case["shape"]]
+    )
+    flags = ", ".join(str(int(p)) for p in periodic)
+    scatter = f"scatter_quadratic_{ndim}d"
+    expected = np.zeros_like(case["field"])
+    args = (
+        *case["lower"],
+        *case["spacing"],
+        *case["shape"],
+        *(int(p) for p in periodic),
+    )
+    KERNELS[scatter].host_kernel.kernel.get("pyccel")(points, values, expected, *args)
+    (result,) = _run(
+        tmp_path,
+        KERNELS[scatter].cuda_kernel,
+        {"positions": points, "values": values, "field": np.zeros_like(case["field"])},
+        {"positions": 2, "values": 2, "field": ndim + 1},
+        (
+            case["n"],
+            f"{scatter}(positions_view, values_view, field_view, {geometry}, {flags})",
+        ),
+        ["field"],
+    )
+    np.testing.assert_allclose(
+        result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
+    )
+    assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+    alive = ~np.isnan(points[0])
+    points = _live_columns(points, alive)
+    gather = f"gather_quadratic_{ndim}d"
+    expected = np.zeros((case["ncomp"], points.shape[1]), dtype=np.float32)
+    KERNELS[gather].host_kernel.kernel.get("pyccel")(
+        points, case["field"], expected, *args
+    )
+    (result,) = _run(
+        tmp_path,
+        KERNELS[gather].cuda_kernel,
+        {
+            "positions": points,
+            "field": case["field"],
+            "result": np.zeros_like(expected),
+        },
+        {"positions": 2, "field": ndim + 1, "result": 2},
+        (
+            points.shape[1],
+            f"{gather}(positions_view, field_view, result_view, {geometry}, {flags})",
+        ),
+        ["result"],
+    )
+    np.testing.assert_allclose(
+        result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
+    )
+    assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+
+@pytest.mark.parametrize("degree", [0, 1, 2, 3])
+@pytest.mark.parametrize(("ndim", "periodic"), QUADRATIC_CASES[::2])
+def test_the_float32_spline_kernels_agree_with_pyccel(tmp_path, ndim, periodic, degree):
+    case = _quadratic_case(ndim, 61 + degree)
+    points = case["points"].astype(np.float32)
+    values = case["values"].astype(np.float32)
+    values[:, ::7] = 0.0
+    points[:, ::7] = np.nan
+    live = ~np.isnan(points[0])
+    args = (
+        *case["lower"],
+        *case["spacing"],
+        *case["shape"],
+        *(int(p) for p in periodic),
+        degree,
+    )
+    geometry = ", ".join(
+        [repr(float(v)) for v in case["lower"]]
+        + [repr(float(v)) for v in case["spacing"]]
+        + [str(v) for v in case["shape"]]
+    )
+    flags = ", ".join(str(int(p)) for p in periodic)
+    scatter = f"scatter_spline_{ndim}d"
+    expected = np.zeros_like(case["field"])
+    KERNELS[scatter].host_kernel.kernel.get("pyccel")(points, values, expected, *args)
+    (result,) = _run(
+        tmp_path,
+        KERNELS[scatter].cuda_kernel,
+        {"positions": points, "values": values, "field": np.zeros_like(case["field"])},
+        {"positions": 2, "values": 2, "field": ndim + 1},
+        (
+            case["n"],
+            f"{scatter}(positions_view, values_view, field_view, {geometry}, "
+            f"{flags}, {degree})",
+        ),
+        ["field"],
+    )
+    np.testing.assert_allclose(
+        result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
+    )
+    if degree > 0:  # degree 0 weights are 1, the arithmetic is exact in both
+        assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+    points = _live_columns(points, live)
+    gather = f"gather_spline_{ndim}d"
+    expected = np.zeros((case["ncomp"], points.shape[1]), dtype=np.float32)
+    KERNELS[gather].host_kernel.kernel.get("pyccel")(
+        points, case["field"], expected, *args
+    )
+    (result,) = _run(
+        tmp_path,
+        KERNELS[gather].cuda_kernel,
+        {
+            "positions": points,
+            "field": case["field"],
+            "result": np.zeros_like(expected),
+        },
+        {"positions": 2, "field": ndim + 1, "result": 2},
+        (
+            points.shape[1],
+            f"{gather}(positions_view, field_view, result_view, {geometry}, "
+            f"{flags}, {degree})",
+        ),
+        ["result"],
+    )
+    np.testing.assert_allclose(
+        result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
+    )
+    if degree > 0:  # degree 0 weights are 1, the arithmetic is exact in both
+        assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+
+@pytest.mark.parametrize(("ndim", "periodic"), EDGE_CASES)
+def test_the_float32_edge_kernels_agree_with_pyccel(tmp_path, ndim, periodic):
+    whitney, grid, shape, start, end, charges, geometry = _edge_case(ndim, periodic, 62)
+    start = start.astype(np.float32)
+    end = end.astype(np.float32)
+    charges = charges.astype(np.float32)
+    lower = tuple(float(v) for v in grid.bounds.lower_bound)
+    spacing = tuple(float(v) for v in grid.grid_spacing)
+    args = (*lower, *spacing, *shape, *(int(p) for p in periodic))
+    deposit = f"deposit_paths_{ndim}d"
+    expected = np.zeros((*shape, ndim))
+    KERNELS[deposit].host_kernel.kernel.get("pyccel")(
+        start, end, charges, expected, *args
+    )
+    (result,) = _run(
+        tmp_path,
+        KERNELS[deposit].cuda_kernel,
+        {
+            "start": start,
+            "end": end,
+            "charges": charges,
+            "edges": np.zeros((*shape, ndim)),
+        },
+        {"start": 2, "end": 2, "charges": 1, "edges": ndim + 1},
+        (
+            charges.size,
+            f"{deposit}(start_view, end_view, charges_view, edges_view, {geometry})",
+        ),
+        ["edges"],
+    )
+    np.testing.assert_allclose(
+        result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
+    )
+    assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+    edges = np.random.default_rng(63).normal(size=(*shape, ndim))
+    alive = np.isfinite(start).all(axis=0)
+    start = _live_columns(start, alive)
+    gather = f"gather_edges_{ndim}d"
+    expected = np.zeros(start.shape, dtype=np.float32)
+    KERNELS[gather].host_kernel.kernel.get("pyccel")(start, edges, expected, *args)
+    (result,) = _run(
+        tmp_path,
+        KERNELS[gather].cuda_kernel,
+        {"positions": start, "edges": edges, "result": np.zeros_like(expected)},
+        {"positions": 2, "edges": ndim + 1, "result": 2},
+        (
+            start.shape[1],
+            f"{gather}(positions_view, edges_view, result_view, {geometry})",
+        ),
+        ["result"],
+    )
+    np.testing.assert_allclose(
+        result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
+    )
+    assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+
+@pytest.mark.parametrize("degree", [1, 2, 3])
+@pytest.mark.parametrize(("ndim", "periodic"), QUADRATIC_CASES[::2])
+def test_the_float32_spline_edge_kernels_agree_with_pyccel(
+    tmp_path, ndim, periodic, degree
+):
+    case = _quadratic_case(ndim, 64 + degree)
+    rng = np.random.default_rng(65 + degree)
+    points = case["points"].astype(np.float32)
+    end = points + (
+        rng.normal(size=points.shape) * np.asarray(case["spacing"])[:, None]
+    ).astype(np.float32)
+    charges = case["values"][0].astype(np.float32)
+    charges[::7] = 0.0
+    args = (
+        *case["lower"],
+        *case["spacing"],
+        *case["shape"],
+        *(int(p) for p in periodic),
+        degree,
+    )
+    geometry = ", ".join(
+        [repr(float(v)) for v in case["lower"]]
+        + [repr(float(v)) for v in case["spacing"]]
+        + [str(v) for v in case["shape"]]
+    )
+    flags = ", ".join(str(int(p)) for p in periodic)
+    edges_shape = (*case["shape"], ndim)
+    deposit = f"deposit_paths_spline_{ndim}d"
+    expected = np.zeros(edges_shape)
+    KERNELS[deposit].host_kernel.kernel.get("pyccel")(
+        points, end, charges, expected, *args
+    )
+    (result,) = _run(
+        tmp_path,
+        KERNELS[deposit].cuda_kernel,
+        {
+            "start": points,
+            "end": end,
+            "charges": charges,
+            "edges": np.zeros(edges_shape),
+        },
+        {"start": 2, "end": 2, "charges": 1, "edges": ndim + 1},
+        (
+            points.shape[1],
+            f"{deposit}(start_view, end_view, charges_view, edges_view, "
+            f"{geometry}, {flags}, {degree})",
+        ),
+        ["edges"],
+    )
+    np.testing.assert_allclose(
+        result, expected, rtol=0, atol=1e-4 * _scale_of(expected)
+    )
+    assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+    edges = rng.normal(size=edges_shape)
+    gather = f"gather_edges_spline_{ndim}d"
+    expected = np.zeros(points.shape, dtype=np.float32)
+    KERNELS[gather].host_kernel.kernel.get("pyccel")(points, edges, expected, *args)
+    (result,) = _run(
+        tmp_path,
+        KERNELS[gather].cuda_kernel,
+        {"positions": points, "edges": edges, "result": np.zeros_like(expected)},
+        {"positions": 2, "edges": ndim + 1, "result": 2},
+        (
+            points.shape[1],
+            f"{gather}(positions_view, edges_view, result_view, "
+            f"{geometry}, {flags}, {degree})",
+        ),
+        ["result"],
+    )
+    np.testing.assert_allclose(
+        result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
+    )
+    if degree > 1:  # degree 1 gather rounds the same in float and double here
+        assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+
+@pytest.mark.parametrize("degree", [1, 2, 3])
+@pytest.mark.parametrize(
+    ("ndim", "periodic"),
+    [(1, (False,)), (2, (True, False)), (3, (True, True, True))],
+)
+def test_the_float32_form_kernels_agree_with_pyccel(tmp_path, ndim, periodic, degree):
+    from mpifield.kernels.spline_forms import num_components
+
+    case = _quadratic_case(ndim, 70 + degree)
+    rng = np.random.default_rng(71 + degree)
+    points = case["points"].astype(np.float32)
+    args_geometry = (
+        *case["lower"],
+        *case["spacing"],
+        *case["shape"],
+        *(int(p) for p in periodic),
+    )
+    geometry = ", ".join(
+        [repr(float(v)) for v in case["lower"]]
+        + [repr(float(v)) for v in case["spacing"]]
+        + [str(v) for v in case["shape"]]
+    )
+    flags = ", ".join(str(int(p)) for p in periodic)
+    for form in range(1, ndim + 1):
+        components = num_components(form, ndim)
+        values = rng.normal(size=(components, points.shape[1])).astype(np.float32)
+        values[:, ::7] = 0.0
+        field = rng.normal(size=(*case["shape"], components))
+        args = (*args_geometry, degree, form)
+        scatter = f"scatter_forms_spline_{ndim}d"
+        expected = np.zeros_like(field)
+        KERNELS[scatter].host_kernel.kernel.get("pyccel")(
+            points, values, expected, *args
+        )
+        (result,) = _run(
+            tmp_path,
+            KERNELS[scatter].cuda_kernel,
+            {
+                "positions": points,
+                "values": values,
+                "field": np.zeros_like(field),
+            },
+            {"positions": 2, "values": 2, "field": ndim + 1},
+            (
+                points.shape[1],
+                f"{scatter}(positions_view, values_view, field_view, "
+                f"{geometry}, {flags}, {degree}, {form})",
+            ),
+            ["field"],
+        )
+        np.testing.assert_allclose(
+            result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
+        )
+        if degree > 1:
+            assert not np.array_equal(result, expected)  # float arithmetic, not double
+        gather = f"gather_forms_spline_{ndim}d"
+        expected = np.zeros((components, points.shape[1]), dtype=np.float32)
+        KERNELS[gather].host_kernel.kernel.get("pyccel")(points, field, expected, *args)
+        (result,) = _run(
+            tmp_path,
+            KERNELS[gather].cuda_kernel,
+            {
+                "positions": points,
+                "field": field,
+                "result": np.zeros_like(expected),
+            },
+            {"positions": 2, "field": ndim + 1, "result": 2},
+            (
+                points.shape[1],
+                f"{gather}(positions_view, field_view, result_view, "
+                f"{geometry}, {flags}, {degree}, {form})",
+            ),
+            ["result"],
+        )
+        np.testing.assert_allclose(
+            result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
+        )
+        if degree > 1:
+            assert not np.array_equal(result, expected)  # float arithmetic, not double
