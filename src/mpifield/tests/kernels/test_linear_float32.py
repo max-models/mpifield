@@ -4,8 +4,9 @@ The Pyccel versions read float32 markers as double and compute in double: their 
 is that of the float64 markers rounded to float32. The CUDA versions are templates whose
 float instance computes in float; they run here on the CPU through cunumpy's emulator
 (the gathers and the 1D deposit; the 2D and 3D deposits use warp shuffles, checked in
-``test_cuda_emulated.py``). `Weighting.scatter_block` and `Weighting.gather_block` give
-float32 markers to these kernels as they are.
+``test_cuda_emulated.py``, shared-memory block sums and the warp-summed fallback both).
+`Weighting.scatter_block` and `Weighting.gather_block` give float32 markers to these
+kernels as they are.
 """
 
 from __future__ import annotations
@@ -246,3 +247,56 @@ def test_the_cuda_float32_1d_deposit_agrees_with_the_pyccel_one(periodic):
     instance = KERNELS["scatter_linear_1d"].cuda_kernel.kernel_for(*args)
     emulate_cuda_kernel(instance, *args, n_threads=125, block=32, shared_mem=8 * num)
     _assert_close(field, expected, 1e-5)
+
+
+@pytest.mark.parametrize("ndim", [2, 3])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_scatter_block_asks_for_cuda_shared_memory_when_the_float32_grid_fits(
+    monkeypatch, ndim, dtype
+):
+    """Only float32 markers with a grid that fits 48 KiB request CUDA shared memory."""
+    import mpifield.weighting as weighting
+
+    periodic = PERIODIC[ndim][-1]
+    positions, values = _markers(ndim, periodic)
+    positions, values = positions.astype(dtype), values.astype(dtype)
+    field = np.zeros((*SHAPES[ndim], NCOMP))
+    kernel = getattr(weighting, f"scatter_linear_{ndim}d")
+    calls = []
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs)
+        return kernel(*args, **kwargs)
+
+    monkeypatch.setattr(weighting, f"scatter_linear_{ndim}d", spy)
+    LINEAR.scatter_block(positions, values, field, _grid(ndim, periodic))
+    expected = (
+        4 * field.size
+        if dtype == np.float32 and field.size <= weighting.SHARED_FLOAT_VALUES
+        else 0
+    )
+    assert [call["shared_mem"] for call in calls] == [expected]
+
+
+@pytest.mark.parametrize("ndim", [2, 3])
+def test_scatter_block_leaves_a_grid_above_the_limit_on_the_device_atomics(
+    monkeypatch, ndim
+):
+    import mpifield.weighting as weighting
+
+    periodic = PERIODIC[ndim][-1]
+    positions, values = _markers(ndim, periodic)
+    positions, values = positions.astype(np.float32), values.astype(np.float32)
+    field = np.zeros((*SHAPES[ndim], NCOMP))
+    monkeypatch.setattr(weighting, "SHARED_FLOAT_VALUES", field.size - 1)
+    calls = []
+    kernel = getattr(weighting, f"scatter_linear_{ndim}d")
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs)
+        return kernel(*args, **kwargs)
+
+    monkeypatch.setattr(weighting, f"scatter_linear_{ndim}d", spy)
+    LINEAR.scatter_block(positions, values, field, _grid(ndim, periodic))
+    assert [call["shared_mem"] for call in calls] == [0]
+    np.testing.assert_allclose(field.sum(), values.astype(float).sum())

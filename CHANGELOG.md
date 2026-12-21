@@ -14,6 +14,9 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The CUDA 2D and 3D linear deposits of float32 markers accumulate a block's grid in
+  float32 shared memory when the grid fits 48 KiB (12288 float values) and add only the
+  block totals to the float64 grid; larger grids keep the warp-summed float64 atomics.
 - The 2D and 3D linear deposits and the 1D, 2D and 3D linear gathers take float32 markers
   too (positions and values or result, one element type; the field stays float64):
   double arithmetic on the CPU, float arithmetic in the CUDA float instance, and

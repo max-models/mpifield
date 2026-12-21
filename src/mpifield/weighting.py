@@ -78,6 +78,12 @@ from mpifield.kernels.scatter_spline_3d import kernel as scatter_spline_3d
 
 __all__ = ["CUBIC", "LINEAR", "QUADRATIC", "Weighting"]
 
+#: Float values of a per-block grid that fit in CUDA shared memory (48 KiB, cunumpy's
+#: default dynamic shared memory per block): the 2D and 3D float32 linear deposits
+#: accumulate a block's grid in shared memory up to this size. Must match
+#: ``MPIFIELD_SHARED_FLOAT_VALUES`` in the scatter_linear_2d/3d CUDA kernels.
+SHARED_FLOAT_VALUES = 12288
+
 KernelFunction = Callable[..., Any]
 
 
@@ -147,6 +153,13 @@ def _same_element_type(positions: Array, values: Array) -> tuple[Array, Array]:
     return positions.astype(float), values.astype(float)
 
 
+def _shared_memory_bytes(positions: Array, field: Array) -> int:
+    """The shared memory (bytes) for a float32 CUDA deposit, 0 if it does not fit."""
+    if positions.dtype != np.float32 or field.size > SHARED_FLOAT_VALUES:
+        return 0
+    return 4 * field.size
+
+
 def _scatter_linear_2d(
     positions: Array, values: Array, field: Array, *geometry: float | int
 ) -> None:
@@ -157,7 +170,8 @@ def _scatter_linear_2d(
     or to its Metal version for float32 markers after ``cunumpy.kernels.use_metal()``
     (from ``MIN_MARKERS`` markers on, on grids of at most ``SHARED_NODES`` nodes);
     otherwise to ``scatter_linear_2d``. Float32 markers go to the kernels as they are
-    (no float64 copy); markers of two element types are copied to float64.
+    (no float64 copy), and on the GPU a float32 grid that fits 48 KiB of shared memory
+    accumulates a block's grid there; markers of two element types are copied to float64.
     """
     one_row = (
         type(field) is np.ndarray
@@ -188,7 +202,13 @@ def _scatter_linear_2d(
             *geometry,
         )
         return
-    scatter_linear_2d(positions, values, field, *geometry)
+    scatter_linear_2d(
+        positions,
+        values,
+        field,
+        *geometry,
+        shared_mem=_shared_memory_bytes(positions, field),
+    )
 
 
 def _rows(field: Array) -> Array:
@@ -206,7 +226,9 @@ def _scatter_linear_3d(
     One component on the host goes to ``scatter_rows_3d`` when its C version is built
     (about 2x faster on one core: the markers' rows are contiguous and the cell needs no
     periodic branch); otherwise to ``scatter_linear_3d``. Float32 markers go to both as
-    they are (no float64 copy); markers of two element types are copied to float64.
+    they are (no float64 copy), and on the GPU a float32 grid that fits 48 KiB of shared
+    memory accumulates a block's grid there; markers of two element types are copied to
+    float64.
     """
     positions, values = _same_element_type(positions, values)
     rows = _rows(field)
@@ -224,7 +246,13 @@ def _scatter_linear_3d(
             *geometry,
         )
         return
-    scatter_linear_3d(positions, values, rows, *geometry)
+    scatter_linear_3d(
+        positions,
+        values,
+        rows,
+        *geometry,
+        shared_mem=_shared_memory_bytes(positions, rows),
+    )
 
 
 def _gather_linear_3d(

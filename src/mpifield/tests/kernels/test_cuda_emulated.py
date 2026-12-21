@@ -39,7 +39,7 @@ struct dim3_ { unsigned x, y, z; };
 static dim3_ threadIdx, blockDim, blockIdx, gridDim;
 #define __shared__
 inline void __syncthreads() {} // every emulated block has one thread
-double block_field[6144];
+float block_field[12288];
 double block_memory[6144];
 inline double atomicAdd(double* p, double v) { double o = *p; *p += v; return o; }
 inline float atomicAdd(float* p, float v) { float o = *p; *p += v; return o; }
@@ -857,3 +857,56 @@ def test_the_float32_linear_deposits_agree_with_the_pyccel_ones(
     scale = np.abs(expected).max()
     np.testing.assert_allclose(result, expected, rtol=0, atol=1e-5 * scale)
     assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+
+@pytest.mark.parametrize("ndim", [2, 3])
+def test_the_float32_deposit_falls_back_above_the_shared_memory_limit(tmp_path, ndim):
+    """Both float32 branches (shared-memory block sum and warp-summed atomics) agree."""
+    from types import SimpleNamespace
+
+    from mpifield import weighting
+
+    rng = np.random.default_rng(11)
+    n, ncomp = 300, 2
+    shape = (9, 7) if ndim == 2 else (5, 4, 6)
+    lower = np.array([0.0, -1.0, 2.0])[:ndim]
+    spacing = np.array([0.25, 0.5, 0.1])[:ndim]
+    upper = lower + spacing * np.array(shape)
+    points = np.ascontiguousarray(
+        rng.uniform(lower - 0.3, upper + 0.3, (n, ndim)).T, dtype=np.float32
+    )
+    values = rng.normal(size=(ncomp, n)).astype(np.float32)
+    values[:, ::5] = 0.0
+    geometry = (
+        *(float(v) for v in lower),
+        *(float(v) for v in spacing),
+        *shape,
+        *(1 for _ in range(ndim)),
+    )
+    name = f"scatter_linear_{ndim}d"
+    nodes = (int(np.prod(shape)), ncomp) if ndim == 3 else (*shape, ncomp)
+    expected = np.zeros(nodes)
+    KERNELS[name].host_kernel.kernel.get("pyccel")(points, values, expected, *geometry)
+    template = KERNELS[name].cuda_kernel
+    assert (
+        f"#define MPIFIELD_SHARED_FLOAT_VALUES {weighting.SHARED_FLOAT_VALUES}"
+        in template.source
+    )
+    arrays = {"positions": points, "values": values, "field": np.zeros(nodes)}
+    views = {"positions": 2, "values": 2, "field": 3 if ndim == 2 else 2}
+    call = (
+        n,
+        f"{name}(positions_view, values_view, field_view, "
+        + ", ".join(repr(v) for v in geometry)
+        + ")",
+    )
+    # a lowered limit sends the small test grid through the non-shared branch
+    fallback = SimpleNamespace(
+        source=template.source.replace(
+            f"MPIFIELD_SHARED_FLOAT_VALUES {weighting.SHARED_FLOAT_VALUES}",
+            "MPIFIELD_SHARED_FLOAT_VALUES 4",
+        )
+    )
+    (result,) = _run(tmp_path, fallback, arrays, views, call, ["field"])
+    scale = np.abs(expected).max()
+    np.testing.assert_allclose(result, expected, rtol=0, atol=1e-5 * scale)
