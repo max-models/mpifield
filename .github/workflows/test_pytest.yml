@@ -58,6 +58,11 @@ jobs:
 
     # a rank that waits for another forever would hold the runner for six hours
     timeout-minutes: 30
+    env:
+      # Open MPI 5.0.10's shared-memory BTL can hang in Waitall (open-mpi/ompi#12979)
+      OMPI_MCA_pml: ob1
+      OMPI_MCA_btl: self,tcp
+      OMPI_MCA_btl_tcp_if_include: lo
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
