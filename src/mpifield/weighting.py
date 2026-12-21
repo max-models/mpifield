@@ -53,6 +53,9 @@ from methodcard import method
 
 from mpifield import _method_checks
 from mpifield._types import Array, BlockGrid
+from mpifield.kernels.gather_forms_spline_1d import kernel as gather_forms_spline_1d
+from mpifield.kernels.gather_forms_spline_2d import kernel as gather_forms_spline_2d
+from mpifield.kernels.gather_forms_spline_3d import kernel as gather_forms_spline_3d
 from mpifield.kernels.gather_linear_1d import kernel as gather_linear_1d
 from mpifield.kernels.gather_linear_2d import kernel as gather_linear_2d
 from mpifield.kernels.gather_linear_3d import kernel as gather_linear_3d
@@ -62,6 +65,9 @@ from mpifield.kernels.gather_quadratic_3d import kernel as gather_quadratic_3d
 from mpifield.kernels.gather_spline_1d import kernel as gather_spline_1d
 from mpifield.kernels.gather_spline_2d import kernel as gather_spline_2d
 from mpifield.kernels.gather_spline_3d import kernel as gather_spline_3d
+from mpifield.kernels.scatter_forms_spline_1d import kernel as scatter_forms_spline_1d
+from mpifield.kernels.scatter_forms_spline_2d import kernel as scatter_forms_spline_2d
+from mpifield.kernels.scatter_forms_spline_3d import kernel as scatter_forms_spline_3d
 from mpifield.kernels.scatter_linear_1d import kernel as scatter_linear_1d
 from mpifield.kernels.scatter_linear_1d.scatter_linear_1d_numpy import (
     scatter_linear_1d as scatter_linear_1d_numpy,
@@ -248,6 +254,9 @@ _FLOAT32_SCATTERS = frozenset(
         scatter_spline_1d,
         scatter_spline_2d,
         scatter_spline_3d,
+        scatter_forms_spline_1d,
+        scatter_forms_spline_2d,
+        scatter_forms_spline_3d,
     }
 )
 
@@ -264,6 +273,9 @@ _FLOAT32_GATHERS = frozenset(
         gather_spline_1d,
         gather_spline_2d,
         gather_spline_3d,
+        gather_forms_spline_1d,
+        gather_forms_spline_2d,
+        gather_forms_spline_3d,
     }
 )
 

@@ -19,6 +19,7 @@ from mpifield import (
     QUADRATIC_EDGES,
     WHITNEY,
     BlockGrid,
+    splines,
 )
 from mpifield.kernels.catalog import KERNELS
 from mpifield.kernels.spline_forms import num_components
@@ -315,6 +316,42 @@ def test_weightings_keep_float32_markers(monkeypatch, weighting, ndim):
     assert given_pos is pos32
     assert out is result
     assert result.dtype == np.float32
+
+
+@pytest.mark.parametrize("degree", [1, 2, 3])
+@pytest.mark.parametrize("ndim", [1, 2, 3])
+def test_spline_form_weightings_keep_float32_markers(monkeypatch, degree, ndim):
+    shape = splines(degree)
+    weightings = [(shape.cells, 1)]
+    if ndim == 3:
+        weightings.append((shape.faces, 3))
+    periodic = (1,) * ndim
+    grid = _grid(ndim, periodic)
+    for weighting, components in weightings:
+        positions, values = _markers(ndim, periodic, seed=16)
+        alive = np.isfinite(positions).all(axis=0)
+        pos32 = _live(positions.astype(np.float32), alive)
+        val32 = np.ascontiguousarray(values[:components, alive].astype(np.float32))
+        kernel = weighting.scatter_kernel(ndim)
+        base = getattr(kernel, "kernel", kernel)
+        calls = _spy(monkeypatch, base)
+        field = np.zeros((*SHAPES[ndim], components))
+        weighting.scatter_block(pos32, val32, field, grid)
+        ((given_pos, given_vals, *_),) = calls
+        assert given_pos is pos32
+        assert given_vals.dtype == np.float32
+        assert np.shares_memory(given_vals, val32)
+        assert np.any(field != 0.0)
+
+        gather_kernel = weighting.gather_kernel(ndim)
+        base_gather = getattr(gather_kernel, "kernel", gather_kernel)
+        calls = _spy(monkeypatch, base_gather)
+        result = np.zeros((components, pos32.shape[1]), dtype=np.float32)
+        weighting.gather_block(pos32, field, result, grid)
+        ((given_pos, _, out, *_),) = calls
+        assert given_pos is pos32
+        assert out is result
+        assert result.dtype == np.float32
 
 
 @pytest.mark.parametrize(

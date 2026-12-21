@@ -906,6 +906,7 @@ def test_the_float32_quadratic_kernels_agree_with_pyccel(tmp_path, ndim, periodi
     np.testing.assert_allclose(
         result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
     )
+    assert not np.array_equal(result, expected)  # float arithmetic, not double
 
     alive = ~np.isnan(points[0])
     points = _live_columns(points, alive)
@@ -932,9 +933,10 @@ def test_the_float32_quadratic_kernels_agree_with_pyccel(tmp_path, ndim, periodi
     np.testing.assert_allclose(
         result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
     )
+    assert not np.array_equal(result, expected)  # float arithmetic, not double
 
 
-@pytest.mark.parametrize("degree", [0, 3])
+@pytest.mark.parametrize("degree", [0, 1, 2, 3])
 @pytest.mark.parametrize(("ndim", "periodic"), QUADRATIC_CASES[::2])
 def test_the_float32_spline_kernels_agree_with_pyccel(tmp_path, ndim, periodic, degree):
     case = _quadratic_case(ndim, 61 + degree)
@@ -974,6 +976,8 @@ def test_the_float32_spline_kernels_agree_with_pyccel(tmp_path, ndim, periodic, 
     np.testing.assert_allclose(
         result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
     )
+    if degree > 0:  # degree 0 weights are 1, the arithmetic is exact in both
+        assert not np.array_equal(result, expected)  # float arithmetic, not double
 
     points = _live_columns(points, live)
     gather = f"gather_spline_{ndim}d"
@@ -1000,6 +1004,8 @@ def test_the_float32_spline_kernels_agree_with_pyccel(tmp_path, ndim, periodic, 
     np.testing.assert_allclose(
         result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
     )
+    if degree > 0:  # degree 0 weights are 1, the arithmetic is exact in both
+        assert not np.array_equal(result, expected)  # float arithmetic, not double
 
 
 @pytest.mark.parametrize(("ndim", "periodic"), EDGE_CASES)
@@ -1035,6 +1041,7 @@ def test_the_float32_edge_kernels_agree_with_pyccel(tmp_path, ndim, periodic):
     np.testing.assert_allclose(
         result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
     )
+    assert not np.array_equal(result, expected)  # float arithmetic, not double
 
     edges = np.random.default_rng(63).normal(size=(*shape, ndim))
     alive = np.isfinite(start).all(axis=0)
@@ -1056,9 +1063,10 @@ def test_the_float32_edge_kernels_agree_with_pyccel(tmp_path, ndim, periodic):
     np.testing.assert_allclose(
         result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
     )
+    assert not np.array_equal(result, expected)  # float arithmetic, not double
 
 
-@pytest.mark.parametrize("degree", [2, 3])
+@pytest.mark.parametrize("degree", [1, 2, 3])
 @pytest.mark.parametrize(("ndim", "periodic"), QUADRATIC_CASES[::2])
 def test_the_float32_spline_edge_kernels_agree_with_pyccel(
     tmp_path, ndim, periodic, degree
@@ -1110,6 +1118,7 @@ def test_the_float32_spline_edge_kernels_agree_with_pyccel(
     np.testing.assert_allclose(
         result, expected, rtol=0, atol=1e-4 * _scale_of(expected)
     )
+    assert not np.array_equal(result, expected)  # float arithmetic, not double
 
     edges = rng.normal(size=edges_shape)
     gather = f"gather_edges_spline_{ndim}d"
@@ -1130,9 +1139,11 @@ def test_the_float32_spline_edge_kernels_agree_with_pyccel(
     np.testing.assert_allclose(
         result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
     )
+    if degree > 1:  # degree 1 gather rounds the same in float and double here
+        assert not np.array_equal(result, expected)  # float arithmetic, not double
 
 
-@pytest.mark.parametrize("degree", [1, 3])
+@pytest.mark.parametrize("degree", [1, 2, 3])
 @pytest.mark.parametrize(
     ("ndim", "periodic"),
     [(1, (False,)), (2, (True, False)), (3, (True, True, True))],
@@ -1185,6 +1196,8 @@ def test_the_float32_form_kernels_agree_with_pyccel(tmp_path, ndim, periodic, de
         np.testing.assert_allclose(
             result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
         )
+        if degree > 1:
+            assert not np.array_equal(result, expected)  # float arithmetic, not double
         gather = f"gather_forms_spline_{ndim}d"
         expected = np.zeros((components, points.shape[1]), dtype=np.float32)
         KERNELS[gather].host_kernel.kernel.get("pyccel")(points, field, expected, *args)
@@ -1207,3 +1220,5 @@ def test_the_float32_form_kernels_agree_with_pyccel(tmp_path, ndim, periodic, de
         np.testing.assert_allclose(
             result, expected, rtol=0, atol=1e-5 * _scale_of(expected)
         )
+        if degree > 1:
+            assert not np.array_equal(result, expected)  # float arithmetic, not double
