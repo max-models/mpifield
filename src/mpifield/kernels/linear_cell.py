@@ -21,7 +21,7 @@ from mpifield import _method_checks
         r"partition": r"\sum_k W_k = 1",
         r"first_moment": r"\sum_k W_k\, k = r",
         r"bounded": r"k = \mathrm{clamp}(\lfloor r \rfloor, 0, N - 2), \qquad f = \mathrm{clamp}(r - k, 0, 1)",
-        r"periodic": r"r \leftarrow r \bmod N, \qquad k = \lfloor r \rfloor, \qquad k + 1 \to (k + 1) \bmod N",
+        r"periodic": r"r \leftarrow r \bmod N, \qquad k = \min(\lfloor r \rfloor, N - 1), \qquad k + 1 \to (k + 1) \bmod N",
     },
     order=2,
     assumptions=(
@@ -45,13 +45,15 @@ def linear_cell(
     ``rel`` is the position in units of the node spacing from the first node.
     On a periodic axis the ``num_nodes`` nodes cover ``num_nodes`` cells and
     the last node's right neighbour is the first node; a position is wrapped
-    into the period.  On a bounded axis the indices are clamped to the last
+    into the period (one that round-off puts on its end is in the last cell, with
+    fraction 1).  On a bounded axis the indices are clamped to the last
     cell, so a point outside the grid uses the edge node.  The fraction (the
     weight of the right node) is clamped to [0, 1].
     """
     if periodic:
         rel = np.mod(rel, num_nodes)
-        left = np.mod(np.floor(rel).astype(np.int_), num_nodes)
+        # round-off can wrap a position just below 0 to num_nodes: the last cell's end
+        left = np.minimum(np.floor(rel).astype(np.int_), num_nodes - 1)
         right = (left + 1) % num_nodes
         fraction = np.clip(rel - left, 0.0, 1.0)
         return left, right, fraction

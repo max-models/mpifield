@@ -12,6 +12,12 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shape with `contains_points`; the tests and tutorials install it through the `test` and
   `docs` extras.
 
+### Fixed
+
+- A marker just below 0 on a periodic axis (`-1e-17` cells), which round-off wraps to the
+  period itself, puts its linear weight on node 0 in the NumPy, CUDA and Metal kernels too,
+  as in the Pyccel and C ones; it was one node off, on node 1.
+
 ### Added
 
 - The quadratic, spline (degrees 0 to 3), Whitney edge, spline edge and spline form
