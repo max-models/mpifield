@@ -33,7 +33,8 @@ inline void mpifield_linear_cell(
     int l;
     if (periodic) {
         rel = rel - (float)num * metal::floor(rel / (float)num);
-        l = ((int)rel) % num;
+        l = (int)rel;
+        if (l > num - 1) l = num - 1;  // round-off can wrap rel to num
         right = (l + 1) % num;
     } else {
         l = rel >= 0.0f ? (int)rel : -1;
