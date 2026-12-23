@@ -14,6 +14,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The spline, quadratic and Whitney CUDA kernels compile on a GPU: their shared headers included
+  `math.h`, which NVRTC does not have (29 of the 36 kernels failed to compile).
 - A marker just below 0 on a periodic axis (`-1e-17` cells), which round-off wraps to the
   period itself, puts its linear weight on node 0 in the NumPy, CUDA and Metal kernels too,
   as in the Pyccel and C ones; it was one node off, on node 1.

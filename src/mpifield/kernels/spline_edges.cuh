@@ -12,7 +12,9 @@
 #ifndef MPIFIELD_KERNELS_SPLINE_EDGES_CUH
 #define MPIFIELD_KERNELS_SPLINE_EDGES_CUH
 
+#ifndef __CUDACC_RTC__  // NVRTC has no math.h: the functions are built in
 #include <math.h>
+#endif
 #include "mpifield/kernels/spline_cell.cuh"
 
 #define MPIFIELD_SPLINE_MAX_CUTS 32

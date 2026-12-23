@@ -14,7 +14,9 @@
 #ifndef MPIFIELD_KERNELS_SPLINE_CELL_CUH
 #define MPIFIELD_KERNELS_SPLINE_CELL_CUH
 
+#ifndef __CUDACC_RTC__  // NVRTC has no math.h: the functions are built in
 #include <math.h>
+#endif
 
 // The most nodes of a stencil along one axis (degree 3).
 #define MPIFIELD_SPLINE_MAX_NODES 4
