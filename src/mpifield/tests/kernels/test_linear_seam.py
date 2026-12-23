@@ -82,6 +82,15 @@ int main(int argc, char** argv) {{
     return np.array([line.split() for line in out.stdout.splitlines()], dtype=float).T
 
 
+def _header(version: str) -> tuple[str, str, str]:
+    """The source, the element type and the output arguments of a GPU header."""
+    if version == "metal":
+        return METAL_STUBS + CELL_HEADER, "float", "left, right, fraction"
+    source = "#include <cmath>\n#define __device__\n#define __forceinline__ inline\n"
+    real = version.split("-")[1]
+    return source + CUDA_HEADER.read_text(), real, "&left, &right, &fraction"
+
+
 def _check_cells(left, right, fraction, node):
     left, right = np.asarray(left, dtype=int), np.asarray(right, dtype=int)
     assert np.all((left >= 0) & (left < NUM))
@@ -105,18 +114,28 @@ def test_numpy_cell(dtype):
 @pytest.mark.skipif(COMPILER is None, reason="no C++ compiler")
 @pytest.mark.parametrize("version", ["cuda-double", "cuda-float", "metal"])
 def test_gpu_headers(tmp_path, version):
-    if version == "metal":
-        source, real, call = METAL_STUBS + CELL_HEADER, "float", "left, right, fraction"
-    else:
-        source = (
-            "#include <cmath>\n#define __device__\n#define __forceinline__ inline\n"
-            + CUDA_HEADER.read_text()
-        )
-        real, call = version.split("-")[1], "&left, &right, &fraction"
+    source, real, call = _header(version)
     rel, node = _seam(np.float64 if real == "double" else np.float32)
     left, right, fraction = _run_header(tmp_path, source, real, call, rel)
     _check_cells(left, right, fraction, node)
     assert (left[0], right[0], fraction[0]) == (NUM - 1, 0, 1.0)
+
+
+@pytest.mark.filterwarnings("ignore:invalid value:RuntimeWarning")
+def test_numpy_cell_of_a_nonfinite_position():
+    """A node of the grid and a NaN weight: the gather returns NaN instead of raising."""
+    left, right, fraction = linear_cell(np.array([np.nan, np.inf, -np.inf]), NUM, True)
+    np.testing.assert_array_equal((left, right), ([0] * 3, [1] * 3))
+    assert np.isnan(fraction).all()
+
+
+@pytest.mark.skipif(COMPILER is None, reason="no C++ compiler")
+@pytest.mark.parametrize("version", ["cuda-double", "cuda-float", "metal"])
+def test_gpu_headers_of_a_nonfinite_position(tmp_path, version):
+    """The nodes stay on the grid; a CPU turns the NaN into the smallest integer."""
+    source, real, call = _header(version)
+    left, right, _ = _run_header(tmp_path, source, real, call, [np.nan, np.inf])
+    np.testing.assert_array_equal((left, right), ([0, 0], [1, 1]))
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])

@@ -17,6 +17,7 @@ __device__ __forceinline__ void mpifield_linear_cell(
         rel = rel - num * floor(rel / num);
         l = (int)rel;
         if (l > num - 1) l = num - 1;  // round-off can wrap rel to num
+        if (l < 0) l = 0;  // the cell of a NaN is 0 on a GPU, INT_MIN on a CPU (emulation)
         *right = (l + 1) % num;
     } else {
         l = rel >= 0.0 ? (int)rel : -1;
@@ -40,6 +41,7 @@ __device__ __forceinline__ void mpifield_linear_cell(
         rel = rel - num * floorf(rel / num);
         l = (int)rel;
         if (l > num - 1) l = num - 1;  // round-off can wrap rel to num
+        if (l < 0) l = 0;  // the cell of a NaN is 0 on a GPU, INT_MIN on a CPU (emulation)
         *right = (l + 1) % num;
     } else {
         l = rel >= 0.0f ? (int)rel : -1;

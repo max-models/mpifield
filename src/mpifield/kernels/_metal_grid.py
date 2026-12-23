@@ -35,6 +35,7 @@ inline void mpifield_linear_cell(
         rel = rel - (float)num * metal::floor(rel / (float)num);
         l = (int)rel;
         if (l > num - 1) l = num - 1;  // round-off can wrap rel to num
+        if (l < 0) l = 0;  // the cell of a NaN
         right = (l + 1) % num;
     } else {
         l = rel >= 0.0f ? (int)rel : -1;
