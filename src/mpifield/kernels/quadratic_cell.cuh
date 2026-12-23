@@ -8,32 +8,41 @@
 // nodes cover `num` cells and a position wraps into the period; on a bounded
 // axis it is clamped to [0, num - 1] and a stencil node past the edge is the
 // edge node.
+//
+// Templated on the real type Real (double or float) of the position and weights,
+// so the float instances of the kernels compute in float.
 
 #ifndef MPIFIELD_KERNELS_QUADRATIC_CELL_CUH
 #define MPIFIELD_KERNELS_QUADRATIC_CELL_CUH
 
+#include <math.h>
+
+__device__ __forceinline__ double mpifield_quadratic_floor(double x) { return floor(x); }
+__device__ __forceinline__ float mpifield_quadratic_floor(float x) { return floorf(x); }
+
+template <typename Real>
 __device__ __forceinline__ void mpifield_quadratic_cell(
-    double rel, int num, int periodic, int* node, double* weight
+    Real rel, int num, int periodic, int* node, Real* weight
 ) {
     int c;
     if (periodic) {
-        rel = rel - num * floor(rel / num);
-        c = (int)(rel + 0.5);
+        rel = rel - Real(num) * mpifield_quadratic_floor(rel / Real(num));
+        c = (int)(rel + Real(0.5));
         node[0] = (c + num - 1) % num;
         node[1] = c % num;
         node[2] = (c + 1) % num;
     } else {
-        if (rel < 0.0) rel = 0.0;
-        if (rel > num - 1) rel = num - 1;
-        c = (int)(rel + 0.5);
+        if (rel < Real(0)) rel = Real(0);
+        if (rel > Real(num - 1)) rel = Real(num - 1);
+        c = (int)(rel + Real(0.5));
         node[0] = c > 0 ? c - 1 : 0;
         node[1] = c;
         node[2] = c < num - 1 ? c + 1 : num - 1;
     }
-    const double d = rel - c;
-    weight[0] = 0.5 * (0.5 - d) * (0.5 - d);
-    weight[1] = 0.75 - d * d;
-    weight[2] = 0.5 * (0.5 + d) * (0.5 + d);
+    const Real d = rel - Real(c);
+    weight[0] = Real(0.5) * (Real(0.5) - d) * (Real(0.5) - d);
+    weight[1] = Real(0.75) - d * d;
+    weight[2] = Real(0.5) * (Real(0.5) + d) * (Real(0.5) + d);
 }
 
 #endif  // MPIFIELD_KERNELS_QUADRATIC_CELL_CUH

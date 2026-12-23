@@ -29,9 +29,10 @@ with ``geometry = (*lower, *cell_size, *num_nodes, *periodic)``
 floats, ``ndim`` ints, ``ndim`` ints 0 or 1). Node ``k`` of axis ``d`` is at
 ``lower[d] + k * cell_size[d]``; on a periodic axis the last node neighbours the
 first. ``positions`` is ``(ndim, N)``, ``values`` and ``result`` ``(ncomp, N)``,
-``field`` ``num_nodes + (ncomp,)``; all float64 and all NumPy arrays or all CuPy
-arrays. ``field`` is C-contiguous; the marker arrays are C-ordered but may have
-gaps between rows (``storage[:, :n]``). A marker whose values are all zero (a dead
+``field`` ``num_nodes + (ncomp,)`` and float64; the marker arrays are float32 or
+float64 (one element type per call; all NumPy arrays or all CuPy arrays). ``field``
+is C-contiguous; the marker arrays are C-ordered but may have gaps between rows
+(``storage[:, :n]``). A marker whose values are all zero (a dead
 one left in storage) should deposit nothing and not read its position, which may
 be non-finite. A `cunumpy.kernels.Kernel` made with ``from_folder`` fits:
 it runs its CUDA version on CuPy arrays and its Pyccel or NumPy version on NumPy
@@ -52,6 +53,9 @@ from methodcard import method
 
 from mpifield import _method_checks
 from mpifield._types import Array, BlockGrid
+from mpifield.kernels.gather_forms_spline_1d import kernel as gather_forms_spline_1d
+from mpifield.kernels.gather_forms_spline_2d import kernel as gather_forms_spline_2d
+from mpifield.kernels.gather_forms_spline_3d import kernel as gather_forms_spline_3d
 from mpifield.kernels.gather_linear_1d import kernel as gather_linear_1d
 from mpifield.kernels.gather_linear_2d import kernel as gather_linear_2d
 from mpifield.kernels.gather_linear_3d import kernel as gather_linear_3d
@@ -61,6 +65,9 @@ from mpifield.kernels.gather_quadratic_3d import kernel as gather_quadratic_3d
 from mpifield.kernels.gather_spline_1d import kernel as gather_spline_1d
 from mpifield.kernels.gather_spline_2d import kernel as gather_spline_2d
 from mpifield.kernels.gather_spline_3d import kernel as gather_spline_3d
+from mpifield.kernels.scatter_forms_spline_1d import kernel as scatter_forms_spline_1d
+from mpifield.kernels.scatter_forms_spline_2d import kernel as scatter_forms_spline_2d
+from mpifield.kernels.scatter_forms_spline_3d import kernel as scatter_forms_spline_3d
 from mpifield.kernels.scatter_linear_1d import kernel as scatter_linear_1d
 from mpifield.kernels.scatter_linear_1d.scatter_linear_1d_numpy import (
     scatter_linear_1d as scatter_linear_1d_numpy,
@@ -263,13 +270,42 @@ def _gather_linear_3d(
 
 
 #: The deposits that take float32 markers (positions and values) as well as float64
-#: ones, without a float64 copy: LINEAR's.
+#: ones, without a float64 copy: all built-in node weightings.
 _FLOAT32_SCATTERS = frozenset(
-    {_scatter_linear_1d, _scatter_linear_2d, _scatter_linear_3d}
+    {
+        _scatter_linear_1d,
+        _scatter_linear_2d,
+        _scatter_linear_3d,
+        scatter_quadratic_1d,
+        scatter_quadratic_2d,
+        scatter_quadratic_3d,
+        scatter_spline_1d,
+        scatter_spline_2d,
+        scatter_spline_3d,
+        scatter_forms_spline_1d,
+        scatter_forms_spline_2d,
+        scatter_forms_spline_3d,
+    }
 )
 
-#: The gathers that take float32 markers (positions and result) as well as float64 ones.
-_FLOAT32_GATHERS = frozenset({gather_linear_1d, gather_linear_2d, _gather_linear_3d})
+#: The gathers that take float32 markers (positions and result) as well as float64 ones:
+#: all built-in node weightings.
+_FLOAT32_GATHERS = frozenset(
+    {
+        gather_linear_1d,
+        gather_linear_2d,
+        _gather_linear_3d,
+        gather_quadratic_1d,
+        gather_quadratic_2d,
+        gather_quadratic_3d,
+        gather_spline_1d,
+        gather_spline_2d,
+        gather_spline_3d,
+        gather_forms_spline_1d,
+        gather_forms_spline_2d,
+        gather_forms_spline_3d,
+    }
+)
 
 
 def _marker_dtype(kernel: Callable[..., None], positions: Array, other: Array) -> Any:
@@ -282,7 +318,8 @@ def _marker_dtype(kernel: Callable[..., None], positions: Array, other: Array) -
     """
     if getattr(positions, "dtype", None) != np.float32:
         return float
-    if (kernel in _FLOAT32_SCATTERS or kernel in _FLOAT32_GATHERS) and getattr(
+    base = getattr(kernel, "kernel", kernel)  # a _WithDegree wrapper, for CUBIC
+    if (base in _FLOAT32_SCATTERS or base in _FLOAT32_GATHERS) and getattr(
         other, "dtype", None
     ) == np.float32:
         return np.float32
@@ -393,9 +430,9 @@ class Weighting:
 
         ``field`` is ``num_nodes + (ncomp,)``, on the CPU or the GPU; the markers
         are moved to its side, and a copy is made only where an array is not
-        float64 (float32 markers stay float32 for `LINEAR`, whose kernels take them)
-        or (for ``field``) not C-contiguous. A 1-D ``values`` is one
-        component.
+        float64 (float32 markers stay float32 for every built-in weighting, whose
+        kernels take them) or (for ``field``) not C-contiguous. A 1-D ``values`` is
+        one component.
         """
         if (
             self is LINEAR
@@ -468,8 +505,8 @@ class Weighting:
 
         ``result`` is ``(ncomp, N)`` and may be on either side of ``field``; the
         kernel runs on the side of ``field``. Float32 ``positions`` and ``result`` go to
-        a kernel that takes them (`LINEAR`'s) as they are, without float64 copies; the
-        others get float64 copies. ``field`` is float64.
+        the built-in kernels as they are, without float64 copies; the others get float64
+        copies. ``field`` is float64.
         """
         _check_clamps(self, grid)
         kernel = self.gather_kernel(len(grid.periodic))

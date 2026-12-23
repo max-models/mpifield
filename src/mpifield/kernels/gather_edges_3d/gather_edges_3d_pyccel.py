@@ -12,6 +12,8 @@ four edges along that axis, divided by the cell size along them. ``positions`` a
 ``result`` are ``(3, N)``.
 """
 
+from typing import TypeVar
+
 from mpifield.kernels.linear_cell_pyccel import (
     cell_fraction,
     left_node,
@@ -20,11 +22,14 @@ from mpifield.kernels.linear_cell_pyccel import (
 )
 from mpifield.kernels.whitney_cell_pyccel import edge_weight
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
 
 def gather_edges_3d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
     edges: "float[:,:,:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821,
     lower_x: float,
     lower_y: float,
     lower_z: float,
@@ -47,19 +52,19 @@ def gather_edges_3d(
     #$ omp parallel for private(rel_x, rel_y, rel_z, i0, i1, j0, j1, k0, k1, fx, fy, fz) schedule(dynamic, 4096)
     # fmt: on
     for marker in range(num_markers):
-        rel_x = (positions[0, marker] - lower_x) * inverse_x
+        rel_x = (float(positions[0, marker]) - lower_x) * inverse_x
         if periodic_x == 1:
             rel_x = periodic_position(rel_x, num_x)
         i0 = left_node(rel_x, num_x, periodic_x)
         i1 = right_node(i0, num_x, periodic_x)
         fx = cell_fraction(rel_x, i0)
-        rel_y = (positions[1, marker] - lower_y) * inverse_y
+        rel_y = (float(positions[1, marker]) - lower_y) * inverse_y
         if periodic_y == 1:
             rel_y = periodic_position(rel_y, num_y)
         j0 = left_node(rel_y, num_y, periodic_y)
         j1 = right_node(j0, num_y, periodic_y)
         fy = cell_fraction(rel_y, j0)
-        rel_z = (positions[2, marker] - lower_z) * inverse_z
+        rel_z = (float(positions[2, marker]) - lower_z) * inverse_z
         if periodic_z == 1:
             rel_z = periodic_position(rel_z, num_z)
         k0 = left_node(rel_z, num_z, periodic_z)

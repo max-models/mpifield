@@ -21,6 +21,7 @@ deposited on one thread.
 """
 
 from math import ceil, floor
+from typing import TypeVar
 
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
@@ -41,10 +42,14 @@ from mpifield.kernels.whitney_cell_pyccel import (
 MIN_PARALLEL_PATHS = 20000
 
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
+
 def _deposit_chunk_3d(
-    start: "float[:,:]",
-    end: "float[:,:]",
-    charges: "float[:]",
+    start: "S[:,:]",  # noqa: F821,
+    end: "S[:,:]",  # noqa: F821,
+    charges: "S[:]",  # noqa: F821,
     buffer: "float[:,:,:,:,:]",
     slot: int,
     first: int,
@@ -67,15 +72,15 @@ def _deposit_chunk_3d(
     inverse_y = 1.0 / cell_size_y
     inverse_z = 1.0 / cell_size_z
     for path in range(first, last):
-        q = charges[path]
+        q = float(charges[path])
         if q == 0.0:
             continue
-        ax = (start[0, path] - lower_x) * inverse_x
-        ay = (start[1, path] - lower_y) * inverse_y
-        az = (start[2, path] - lower_z) * inverse_z
-        bx = (end[0, path] - lower_x) * inverse_x
-        by = (end[1, path] - lower_y) * inverse_y
-        bz = (end[2, path] - lower_z) * inverse_z
+        ax = (float(start[0, path]) - lower_x) * inverse_x
+        ay = (float(start[1, path]) - lower_y) * inverse_y
+        az = (float(start[2, path]) - lower_z) * inverse_z
+        bx = (float(end[0, path]) - lower_x) * inverse_x
+        by = (float(end[1, path]) - lower_y) * inverse_y
+        bz = (float(end[2, path]) - lower_z) * inverse_z
         if not (
             ax > -1.0e300
             and ax < 1.0e300
@@ -209,9 +214,9 @@ def _deposit_chunk_3d(
 
 
 def deposit_paths_3d(
-    start: "float[:,:]",
-    end: "float[:,:]",
-    charges: "float[:]",
+    start: "S[:,:]",  # noqa: F821,
+    end: "S[:,:]",  # noqa: F821,
+    charges: "S[:]",  # noqa: F821,
     edges: "float[:,:,:,:]",
     lower_x: float,
     lower_y: float,

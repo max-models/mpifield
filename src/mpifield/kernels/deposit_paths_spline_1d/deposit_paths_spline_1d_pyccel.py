@@ -10,15 +10,20 @@ charge or a non-finite end deposits nothing.
 ``start`` and ``end`` are ``(1, N)``, ``charges`` ``(N,)``, ``edges`` ``(*num, 1)``.
 """
 
+from typing import TypeVar
+
 import numpy as np
 
 from mpifield.kernels.spline_edges_pyccel import along_stencil, gauss_rule, path_cuts
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
 
 def deposit_paths_spline_1d(
-    start: "float[:,:]",
-    end: "float[:,:]",
-    charges: "float[:]",
+    start: "S[:,:]",  # noqa: F821,
+    end: "S[:,:]",  # noqa: F821,
+    charges: "S[:]",  # noqa: F821,
     edges: "float[:,:]",
     lower_x: float,
     cell_size_x: float,
@@ -53,21 +58,21 @@ def deposit_paths_spline_1d(
     num_points = (degree - 1 + 0 * degree) // 2 + 1
     gauss_rule(num_points, point, weight)
     for path in range(num_paths):
-        q = charges[path]
+        q = float(charges[path])
         if q == 0.0:
             continue
         finite = True
         for d in range(1):
-            if not (start[d, path] - start[d, path] == 0.0):
+            if not (float(start[d, path]) - float(start[d, path]) == 0.0):
                 finite = False
-            if not (end[d, path] - end[d, path] == 0.0):
+            if not (float(end[d, path]) - float(end[d, path]) == 0.0):
                 finite = False
         if not finite:
             continue
         extent = 0.0
         for d in range(1):
-            r0[d] = (start[d, path] - lower[d]) * inverse[d]
-            r1[d] = (end[d, path] - lower[d]) * inverse[d]
+            r0[d] = (float(start[d, path]) - lower[d]) * inverse[d]
+            r1[d] = (float(end[d, path]) - lower[d]) * inverse[d]
             span = r1[d] - r0[d] if r1[d] > r0[d] else r0[d] - r1[d]
             if span > extent:
                 extent = span

@@ -12,6 +12,8 @@ markers are split over the threads in contiguous chunks.
 ``(components, N)``; ``degree`` is 0 to 3.
 """
 
+from typing import TypeVar
+
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
 
@@ -21,10 +23,14 @@ from mpifield.kernels.spline_cell_pyccel import spline_cell
 MIN_PARALLEL_MARKERS = 4096
 
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
+
 def _gather_chunk_3d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
     field: "float[:,:,:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821,
     first: int,
     last: int,
     lower_x: float,
@@ -55,7 +61,7 @@ def _gather_chunk_3d(
     size = degree + 1
     for marker in range(first, last):
         spline_cell(
-            (positions[0, marker] - lower_x) * inverse_x,
+            (float(positions[0, marker]) - lower_x) * inverse_x,
             num_x,
             periodic_x,
             degree,
@@ -63,7 +69,7 @@ def _gather_chunk_3d(
             weight_x,
         )
         spline_cell(
-            (positions[1, marker] - lower_y) * inverse_y,
+            (float(positions[1, marker]) - lower_y) * inverse_y,
             num_y,
             periodic_y,
             degree,
@@ -71,7 +77,7 @@ def _gather_chunk_3d(
             weight_y,
         )
         spline_cell(
-            (positions[2, marker] - lower_z) * inverse_z,
+            (float(positions[2, marker]) - lower_z) * inverse_z,
             num_z,
             periodic_z,
             degree,
@@ -93,9 +99,9 @@ def _gather_chunk_3d(
 
 
 def gather_spline_3d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
     field: "float[:,:,:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821,
     lower_x: float,
     lower_y: float,
     lower_z: float,

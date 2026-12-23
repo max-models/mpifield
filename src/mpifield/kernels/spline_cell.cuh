@@ -7,39 +7,48 @@
 // cell holding the position.  On a periodic axis the `num` nodes cover `num`
 // cells and a position wraps into the period; on a bounded axis it is clamped
 // to [0, num - 1] and a stencil node past the edge is the edge node.
+//
+// Templated on Real (double or float): the float instances of the kernels compute
+// the stencil and weights in float.
 
 #ifndef MPIFIELD_KERNELS_SPLINE_CELL_CUH
 #define MPIFIELD_KERNELS_SPLINE_CELL_CUH
 
+#include <math.h>
+
 // The most nodes of a stencil along one axis (degree 3).
 #define MPIFIELD_SPLINE_MAX_NODES 4
+
+__device__ __forceinline__ double mpifield_spline_floor(double x) { return floor(x); }
+__device__ __forceinline__ float mpifield_spline_floor(float x) { return floorf(x); }
 
 // The clamped B-spline stencil of `rel` (in cells) on an axis of `num` nodes: knots
 // on the nodes, the end ones repeated `degree + 1` times. With `staggered` 0 the
 // `degree + 1` B-splines of degree `degree` of the cell; with 1 the `degree`
 // rescaled ones D_i = p / (t_(i+p) - t_i) B_(i,p-1), indexed i - 1. Cox-de Boor.
+template <typename Real>
 __device__ __forceinline__ void mpifield_clamped_cell(
-    double rel, int num, int degree, int staggered, int* node, double* weight
+    Real rel, int num, int degree, int staggered, int* node, Real* weight
 ) {
-    double left[4], right[4];
-    double r = rel;
-    if (r < 0.0) r = 0.0;
-    if (r > num - 1) r = num - 1;
+    Real left[4], right[4];
+    Real r = rel;
+    if (r < Real(0)) r = Real(0);
+    if (r > Real(num - 1)) r = Real(num - 1);
     int cell = (int)r;
     if (cell > num - 2) cell = num - 2;
     const int span = cell + degree;
     const int order = degree - staggered;
-    weight[0] = 1.0;
+    weight[0] = Real(1);
     for (int k = 1; k <= order; ++k) {
         int low = span + 1 - k - degree;
         int high = span + k - degree;
         if (low < 0) low = 0;
         if (high > num - 1) high = num - 1;
-        left[k] = r - low;
-        right[k] = high - r;
-        double saved = 0.0;
+        left[k] = r - Real(low);
+        right[k] = Real(high) - r;
+        Real saved = Real(0);
         for (int m = 0; m < k; ++m) {
-            const double temp = weight[m] / (right[m + 1] + left[k - m]);
+            const Real temp = weight[m] / (right[m + 1] + left[k - m]);
             weight[m] = saved + right[m + 1] * temp;
             saved = left[k - m] * temp;
         }
@@ -53,43 +62,45 @@ __device__ __forceinline__ void mpifield_clamped_cell(
             int high = i;
             if (low < 0) low = 0;
             if (high > num - 1) high = num - 1;
-            weight[m] = weight[m] * degree / (double)(high - low);
+            weight[m] = weight[m] * Real(degree) / Real(high - low);
         }
     }
 }
 
+template <typename Real>
 __device__ __forceinline__ void mpifield_spline_cell(
-    double rel, int num, int periodic, int degree, int* node, double* weight
+    Real rel, int num, int periodic, int degree, int* node, Real* weight
 ) {
     if (periodic == 2) {  // a clamped axis
         mpifield_clamped_cell(rel, num, degree, 0, node, weight);
         return;
     }
     if (periodic == 1) {
-        if (!(rel >= 0.0 && rel < num)) rel = rel - num * floor(rel / num);
+        if (!(rel >= Real(0) && rel < Real(num)))
+            rel = rel - Real(num) * mpifield_spline_floor(rel / Real(num));
     } else {
-        if (rel < 0.0) rel = 0.0;
-        if (rel > num - 1) rel = num - 1;
+        if (rel < Real(0)) rel = Real(0);
+        if (rel > Real(num - 1)) rel = Real(num - 1);
     }
-    const int middle = degree % 2 == 0 ? (int)(rel + 0.5) : (int)rel;
-    const double d = rel - middle;
+    const int middle = degree % 2 == 0 ? (int)(rel + Real(0.5)) : (int)rel;
+    const Real d = rel - Real(middle);
     if (degree == 0) {
-        weight[0] = 1.0;
+        weight[0] = Real(1);
     } else if (degree == 1) {
-        weight[0] = 1.0 - d;
+        weight[0] = Real(1) - d;
         weight[1] = d;
     } else if (degree == 2) {
-        weight[0] = 0.5 * (0.5 - d) * (0.5 - d);
-        weight[1] = 0.75 - d * d;
-        weight[2] = 0.5 * (0.5 + d) * (0.5 + d);
+        weight[0] = Real(0.5) * (Real(0.5) - d) * (Real(0.5) - d);
+        weight[1] = Real(0.75) - d * d;
+        weight[2] = Real(0.5) * (Real(0.5) + d) * (Real(0.5) + d);
     } else {
-        const double complement = 1.0 - d;
-        const double square = d * d;
-        const double cube = square * d;
-        weight[0] = complement * complement * complement / 6.0;
-        weight[1] = (3.0 * cube - 6.0 * square + 4.0) / 6.0;
-        weight[2] = (-3.0 * cube + 3.0 * square + 3.0 * d + 1.0) / 6.0;
-        weight[3] = cube / 6.0;
+        const Real complement = Real(1) - d;
+        const Real square = d * d;
+        const Real cube = square * d;
+        weight[0] = complement * complement * complement / Real(6);
+        weight[1] = (Real(3) * cube - Real(6) * square + Real(4)) / Real(6);
+        weight[2] = (-Real(3) * cube + Real(3) * square + Real(3) * d + Real(1)) / Real(6);
+        weight[3] = cube / Real(6);
     }
     const int first = middle - degree / 2;
     for (int a = 0; a <= degree; ++a) {

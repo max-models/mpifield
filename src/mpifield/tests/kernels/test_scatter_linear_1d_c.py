@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 import textwrap
 
 import numpy as np
 import pytest
 
 from mpifield.kernels.scatter_linear_1d import kernel
+from mpifield.tests.kernels._serial import run_serial_python
 
 HOST = kernel.host_kernel.kernel
 needs_c = pytest.mark.skipif(not HOST.available("c"), reason="no C compiler")
@@ -63,8 +61,5 @@ def test_the_c_version_on_several_threads():
             np.testing.assert_allclose(got, expected, rtol=1e-12, atol=1e-10)
         """
     )
-    env = {**os.environ, "OMP_NUM_THREADS": "3"}
-    result = subprocess.run(
-        [sys.executable, "-c", code], env=env, capture_output=True, text=True
-    )
+    result = run_serial_python(code, env={"OMP_NUM_THREADS": "3"})
     assert result.returncode == 0, result.stderr

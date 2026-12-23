@@ -9,11 +9,11 @@
 #include "mpifield/kernels/spline_cell.cuh"
 #include "mpifield/kernels/spline_edges.cuh"
 
-extern "C" __global__
-void gather_edges_spline_2d(
-    Array2D<double> positions,
+template <typename Real>
+__global__ void gather_edges_spline_2d(
+    Array2D<Real> positions,
     Array3D<double> edges,
-    Array2D<double> result,
+    Array2D<Real> result,
     double lower_x,
     double lower_y,
     double cell_size_x,
@@ -26,32 +26,32 @@ void gather_edges_spline_2d(
 ) {
     const long long marker = blockDim.x * (long long)blockIdx.x + threadIdx.x;
     if (marker >= positions.shape[1]) return;
-    int edge_x[4]; double along_x[4]; int exists_x[4];
-    int node_x[4]; double across_x[4];
-    int edge_y[4]; double along_y[4]; int exists_y[4];
-    int node_y[4]; double across_y[4];
-    double rel_x = (positions(0, marker) - lower_x) / cell_size_x;
-    if (periodic_x != 1) { if (rel_x < 0.0) rel_x = 0.0; if (rel_x > num_x - 1) rel_x = num_x - 1; }
-    double rel_y = (positions(1, marker) - lower_y) / cell_size_y;
-    if (periodic_y != 1) { if (rel_y < 0.0) rel_y = 0.0; if (rel_y > num_y - 1) rel_y = num_y - 1; }
+    int edge_x[4]; Real along_x[4]; int exists_x[4];
+    int node_x[4]; Real across_x[4];
+    int edge_y[4]; Real along_y[4]; int exists_y[4];
+    int node_y[4]; Real across_y[4];
+    Real rel_x = (positions(0, marker) - Real(lower_x)) / Real(cell_size_x);
+    if (periodic_x != 1) { if (rel_x < Real(0.0)) rel_x = Real(0.0); if (rel_x > num_x - 1) rel_x = num_x - 1; }
+    Real rel_y = (positions(1, marker) - Real(lower_y)) / Real(cell_size_y);
+    if (periodic_y != 1) { if (rel_y < Real(0.0)) rel_y = Real(0.0); if (rel_y > num_y - 1) rel_y = num_y - 1; }
     mpifield_along_stencil(rel_x, num_x, periodic_x, degree, edge_x, along_x, exists_x);
     mpifield_spline_cell(rel_y, num_y, periodic_y, degree, node_y, across_y);
     {
-    double total = 0.0;
+    Real total = Real(0.0);
     for (int a = 0; a < degree; ++a)
         if (exists_x[a])
             for (int b = 0; b < degree + 1; ++b)
-                total += along_x[a] * across_y[b] * edges(edge_x[a], node_y[b], 0);
-    result(0, marker) = total / cell_size_x;
+                total += along_x[a] * across_y[b] * Real(edges(edge_x[a], node_y[b], 0));
+    result(0, marker) = total / Real(cell_size_x);
     }
     mpifield_spline_cell(rel_x, num_x, periodic_x, degree, node_x, across_x);
     mpifield_along_stencil(rel_y, num_y, periodic_y, degree, edge_y, along_y, exists_y);
     {
-    double total = 0.0;
+    Real total = Real(0.0);
     for (int a = 0; a < degree + 1; ++a)
         for (int b = 0; b < degree; ++b)
             if (exists_y[b])
-                total += across_x[a] * along_y[b] * edges(node_x[a], edge_y[b], 1);
-    result(1, marker) = total / cell_size_y;
+                total += across_x[a] * along_y[b] * Real(edges(node_x[a], edge_y[b], 1));
+    result(1, marker) = total / Real(cell_size_y);
     }
 }

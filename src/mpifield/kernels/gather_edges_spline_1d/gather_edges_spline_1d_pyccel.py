@@ -9,6 +9,8 @@ axes. With OpenMP the markers are split over the threads in contiguous chunks.
 ``positions`` and ``result`` are ``(1, N)``, ``edges`` ``(*num, 1)``.
 """
 
+from typing import TypeVar
+
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
 
@@ -18,10 +20,14 @@ from mpifield.kernels.spline_edges_pyccel import along_stencil
 MIN_PARALLEL_MARKERS = 4096
 
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
+
 def _gather_chunk_1d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
     edges: "float[:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821,
     first: int,
     last: int,
     lower_x: float,
@@ -36,7 +42,7 @@ def _gather_chunk_1d(
     along_x = np.zeros(4)
     exists_x = np.zeros(4, dtype=int)
     for marker in range(first, last):
-        rel_x = (positions[0, marker] - lower_x) * inverse_x
+        rel_x = (float(positions[0, marker]) - lower_x) * inverse_x
         if periodic_x != 1:
             if rel_x < 0.0:
                 rel_x = 0.0
@@ -51,9 +57,9 @@ def _gather_chunk_1d(
 
 
 def gather_edges_spline_1d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
     edges: "float[:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821,
     lower_x: float,
     cell_size_x: float,
     num_x: int,

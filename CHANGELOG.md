@@ -17,6 +17,12 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The CUDA 2D and 3D linear deposits of float32 markers accumulate a block's grid in
   float32 shared memory when the grid fits 48 KiB (12288 float values) and add only the
   block totals to the float64 grid; larger grids keep the warp-summed float64 atomics.
+- The quadratic, spline (degrees 0 to 3), Whitney edge, spline edge and spline form
+  gathers, deposits and path deposits take float32 markers too (Pyccel `TypeVar` kernels
+  computing in double, CUDA templates whose float instance computes in float; grid fields
+  and deposits stay float64). `Weighting` and `EdgeWeighting` pass float32 markers to every
+  built-in weighting and edge weighting without a float64 copy.
+
 - The 2D and 3D linear deposits and the 1D, 2D and 3D linear gathers take float32 markers
   too (positions and values or result, one element type; the field stays float64):
   double arithmetic on the CPU, float arithmetic in the CUDA float instance, and

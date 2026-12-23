@@ -9,11 +9,11 @@
 #include "mpifield/kernels/spline_cell.cuh"
 #include "mpifield/kernels/spline_edges.cuh"
 
-extern "C" __global__
-void gather_forms_spline_2d(
-    Array2D<double> positions,
+template <typename Real>
+__global__ void gather_forms_spline_2d(
+    Array2D<Real> positions,
     Array3D<double> field,
-    Array2D<double> result,
+    Array2D<Real> result,
     double lower_x,
     double lower_y,
     double cell_size_x,
@@ -27,12 +27,12 @@ void gather_forms_spline_2d(
 ) {
     const long long marker = blockDim.x * (long long)blockIdx.x + threadIdx.x;
     if (marker >= positions.shape[1]) return;
-    double rel_x = (positions(0, marker) - lower_x) / cell_size_x;
-    if (periodic_x != 1) { if (rel_x < 0.0) rel_x = 0.0; if (rel_x > num_x - 1) rel_x = num_x - 1; }
-    int index_x[4]; double weight_x[4]; int exists_x[4]; int size_x;
-    double rel_y = (positions(1, marker) - lower_y) / cell_size_y;
-    if (periodic_y != 1) { if (rel_y < 0.0) rel_y = 0.0; if (rel_y > num_y - 1) rel_y = num_y - 1; }
-    int index_y[4]; double weight_y[4]; int exists_y[4]; int size_y;
+    Real rel_x = (positions(0, marker) - Real(lower_x)) / Real(cell_size_x);
+    if (periodic_x != 1) { if (rel_x < Real(0.0)) rel_x = Real(0.0); if (rel_x > num_x - 1) rel_x = num_x - 1; }
+    int index_x[4]; Real weight_x[4]; int exists_x[4]; int size_x;
+    Real rel_y = (positions(1, marker) - Real(lower_y)) / Real(cell_size_y);
+    if (periodic_y != 1) { if (rel_y < Real(0.0)) rel_y = Real(0.0); if (rel_y > num_y - 1) rel_y = num_y - 1; }
+    int index_y[4]; Real weight_y[4]; int exists_y[4]; int size_y;
     for (long long c = 0; c < field.shape[2]; ++c) {
         if (mpifield_staggered(form, 2, (int)c, 0)) {
             mpifield_along_stencil(rel_x, num_x, periodic_x, degree, index_x, weight_x, exists_x);
@@ -50,12 +50,12 @@ void gather_forms_spline_2d(
             for (int i = 0; i <= degree; ++i) exists_y[i] = 1;
             size_y = degree + 1;
         }
-        double total = 0.0;
+        Real total = Real(0.0);
         for (int a = 0; a < size_x; ++a)
             if (exists_x[a])
                 for (int b = 0; b < size_y; ++b)
                     if (exists_y[b])
-                        total += weight_x[a] * weight_y[b] * field(index_x[a], index_y[b], c);
+                        total += weight_x[a] * weight_y[b] * Real(field(index_x[a], index_y[b], c));
         result(c, marker) = total;
     }
 }

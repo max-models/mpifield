@@ -9,10 +9,10 @@
 #include "cunumpy/atomic.cuh"
 #include "mpifield/kernels/spline_cell.cuh"
 
-extern "C" __global__
-void scatter_spline_1d(
-    Array2D<double> positions,
-    Array2D<double> values,
+template <typename Real>
+__global__ void scatter_spline_1d(
+    Array2D<Real> positions,
+    Array2D<Real> values,
     Array2D<double> field,
     double lower_x,
     double cell_size_x,
@@ -26,18 +26,17 @@ void scatter_spline_1d(
     // outside the domain (or non-finite), or issue zero atomics.
     bool deposit = false;
     for (long long c = 0; c < values.shape[0]; ++c) {
-        if (values(c, marker) != 0.0) deposit = true;
+        if (values(c, marker) != Real(0.0)) deposit = true;
     }
     if (!deposit) return;
     int node_x[MPIFIELD_SPLINE_MAX_NODES];
-    double weight_x[MPIFIELD_SPLINE_MAX_NODES];
-    mpifield_spline_cell((positions(0, marker) - lower_x) / cell_size_x,
+    Real weight_x[MPIFIELD_SPLINE_MAX_NODES];
+    mpifield_spline_cell((positions(0, marker) - Real(lower_x)) / Real(cell_size_x),
                          num_x, periodic_x, degree, node_x, weight_x);
     const int size = degree + 1;
     for (long long c = 0; c < values.shape[0]; ++c) {
-        const double value = values(c, marker);
+        const Real value = values(c, marker);
         for (int a = 0; a < size; ++a)
-            cunumpy_atomic_add(&field(node_x[a], c),
-                               weight_x[a] * value);
+            cunumpy_atomic_add(&field(node_x[a], c), (double)(weight_x[a] * value) );
     }
 }

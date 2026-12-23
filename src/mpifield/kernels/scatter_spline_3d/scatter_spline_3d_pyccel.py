@@ -15,6 +15,8 @@ hold more than ``MAX_BUFFER_VALUES`` values, are deposited serially.
 ``(nx, ny, nz, components)``; ``degree`` is 0 to 3.
 """
 
+from typing import TypeVar
+
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
 
@@ -26,9 +28,13 @@ MIN_PARALLEL_MARKERS = 20000
 MAX_BUFFER_VALUES = 16777216
 
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
+
 def _scatter_chunk_3d(
-    positions: "float[:,:]",
-    values: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
+    values: "S[:,:]",  # noqa: F821,
     buffer: "float[:,:,:,:]",
     offset: int,
     first: int,
@@ -64,12 +70,12 @@ def _scatter_chunk_3d(
         # whatever its position
         deposit = False
         for component in range(num_components):
-            if values[component, marker] != 0.0:
+            if float(values[component, marker]) != 0.0:
                 deposit = True
         if not deposit:
             continue
         spline_cell(
-            (positions[0, marker] - lower_x) * inverse_x,
+            (float(positions[0, marker]) - lower_x) * inverse_x,
             num_x,
             periodic_x,
             degree,
@@ -77,7 +83,7 @@ def _scatter_chunk_3d(
             weight_x,
         )
         spline_cell(
-            (positions[1, marker] - lower_y) * inverse_y,
+            (float(positions[1, marker]) - lower_y) * inverse_y,
             num_y,
             periodic_y,
             degree,
@@ -85,7 +91,7 @@ def _scatter_chunk_3d(
             weight_y,
         )
         spline_cell(
-            (positions[2, marker] - lower_z) * inverse_z,
+            (float(positions[2, marker]) - lower_z) * inverse_z,
             num_z,
             periodic_z,
             degree,
@@ -99,14 +105,14 @@ def _scatter_chunk_3d(
                 for e in range(size):
                     weight = weight_ab * weight_z[e]
                     for component in range(num_components):
-                        buffer[row, node_y[b], node_z[e], component] += (
-                            weight * values[component, marker]
+                        buffer[row, node_y[b], node_z[e], component] += weight * float(
+                            values[component, marker]
                         )
 
 
 def scatter_spline_3d(
-    positions: "float[:,:]",
-    values: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
+    values: "S[:,:]",  # noqa: F821,
     field: "float[:,:,:,:]",
     lower_x: float,
     lower_y: float,

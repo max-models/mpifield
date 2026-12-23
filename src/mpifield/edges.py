@@ -40,6 +40,7 @@ from types import MappingProxyType
 from typing import Any
 
 import cunumpy as xp
+import numpy as np
 from methodcard import method
 
 from mpifield import _method_checks
@@ -69,6 +70,17 @@ def _checked(kernels: Mapping[int, KernelFunction], role: str) -> Mapping[int, A
         if ndim not in (1, 2, 3):
             raise ValueError(f"{role} kernels are for 1, 2 or 3 dimensions, got {ndim}")
     return MappingProxyType(dict(kernels))
+
+
+def _marker_dtype(*arrays: Any) -> Any:
+    """The element type of the marker arrays: float32 if all are float32, else float64.
+
+    The edge kernels take one element type per call; float32 markers are passed to them
+    as they are, and a mix is copied to float64.
+    """
+    if all(getattr(array, "dtype", None) == np.float32 for array in arrays):
+        return np.float32
+    return float
 
 
 @method(
@@ -175,12 +187,13 @@ class EdgeWeighting:
         of ``edges``, and the kernel runs on the side of ``edges``.
         """
         kernel = self.gather_kernel(self._check(edges, grid))
+        dtype = _marker_dtype(positions, result)
         positions = xp.kernels.as_kernel_array(
-            positions, like=edges, dtype=float, strided=True
+            positions, like=edges, dtype=dtype, strided=True
         )
         values = xp.kernels.as_kernel_array(edges, like=edges, dtype=float)
         with xp.kernels.kernel_output(
-            result, like=edges, dtype=float, strided=True
+            result, like=edges, dtype=dtype, strided=True
         ) as out:
             kernel(positions, values, out, *grid.geometry)
 
@@ -202,8 +215,9 @@ class EdgeWeighting:
         `divergence_block` of ``j`` the change of `LINEAR`'s charge.
         """
         kernel = self.deposit_paths_kernel(self._check(edges, grid))
+        dtype = _marker_dtype(start, end, charges)
         convert = partial(
-            xp.kernels.as_kernel_array, like=edges, dtype=float, strided=True
+            xp.kernels.as_kernel_array, like=edges, dtype=dtype, strided=True
         )
         start, end = convert(start), convert(end)
         charges = convert(charges).reshape(-1)

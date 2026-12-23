@@ -9,6 +9,8 @@ axes. With OpenMP the markers are split over the threads in contiguous chunks.
 ``positions`` and ``result`` are ``(2, N)``, ``edges`` ``(*num, 2)``.
 """
 
+from typing import TypeVar
+
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
 
@@ -19,10 +21,14 @@ from mpifield.kernels.spline_edges_pyccel import along_stencil
 MIN_PARALLEL_MARKERS = 4096
 
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
+
 def _gather_chunk_2d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
     edges: "float[:,:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821,
     first: int,
     last: int,
     lower_x: float,
@@ -49,13 +55,13 @@ def _gather_chunk_2d(
     node_y = np.zeros(4, dtype=int)
     across_y = np.zeros(4)
     for marker in range(first, last):
-        rel_x = (positions[0, marker] - lower_x) * inverse_x
+        rel_x = (float(positions[0, marker]) - lower_x) * inverse_x
         if periodic_x != 1:
             if rel_x < 0.0:
                 rel_x = 0.0
             if rel_x > num_x - 1:
                 rel_x = num_x - 1.0
-        rel_y = (positions[1, marker] - lower_y) * inverse_y
+        rel_y = (float(positions[1, marker]) - lower_y) * inverse_y
         if periodic_y != 1:
             if rel_y < 0.0:
                 rel_y = 0.0
@@ -80,9 +86,9 @@ def _gather_chunk_2d(
 
 
 def gather_edges_spline_2d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
     edges: "float[:,:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821,
     lower_x: float,
     lower_y: float,
     cell_size_x: float,

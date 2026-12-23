@@ -12,6 +12,8 @@ lower and upper x-edge, ``E_y`` linear in x between its left and right y-edge, e
 divided by the cell size along the edge. ``positions`` and ``result`` are ``(2, N)``.
 """
 
+from typing import TypeVar
+
 from mpifield.kernels.linear_cell_pyccel import (
     cell_fraction,
     left_node,
@@ -20,11 +22,14 @@ from mpifield.kernels.linear_cell_pyccel import (
 )
 from mpifield.kernels.whitney_cell_pyccel import edge_weight
 
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
+
 
 def gather_edges_2d(
-    positions: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
     edges: "float[:,:,:]",
-    result: "float[:,:]",
+    result: "S[:,:]",  # noqa: F821,
     lower_x: float,
     lower_y: float,
     cell_size_x: float,
@@ -42,13 +47,13 @@ def gather_edges_2d(
     #$ omp parallel for private(rel_x, rel_y, i_left, i_right, j_left, j_right, fx, fy) schedule(dynamic, 4096)
     # fmt: on
     for marker in range(num_markers):
-        rel_x = (positions[0, marker] - lower_x) * inverse_x
+        rel_x = (float(positions[0, marker]) - lower_x) * inverse_x
         if periodic_x == 1:
             rel_x = periodic_position(rel_x, num_x)
         i_left = left_node(rel_x, num_x, periodic_x)
         i_right = right_node(i_left, num_x, periodic_x)
         fx = cell_fraction(rel_x, i_left)
-        rel_y = (positions[1, marker] - lower_y) * inverse_y
+        rel_y = (float(positions[1, marker]) - lower_y) * inverse_y
         if periodic_y == 1:
             rel_y = periodic_position(rel_y, num_y)
         j_left = left_node(rel_y, num_y, periodic_y)

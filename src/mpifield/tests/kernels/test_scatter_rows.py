@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
-import sys
 import textwrap
 
 import numpy as np
@@ -13,6 +10,7 @@ import pytest
 from mpifield import LINEAR, BlockGrid
 from mpifield.kernels.catalog import KERNELS
 from mpifield.kernels.scatter_rows_3d import kernel as scatter_rows_3d
+from mpifield.tests.kernels._serial import run_serial_python
 
 SHAPE = (7, 6, 5)
 
@@ -134,10 +132,7 @@ def test_the_c_version_on_markers_sorted_by_cell(periodic, threads, dtype):
         np.testing.assert_allclose(field, expected, rtol=1e-12, atol=1e-12)
         """
     )
-    env = {**os.environ, "OMP_NUM_THREADS": str(threads)}
-    result = subprocess.run(
-        [sys.executable, "-c", code], env=env, capture_output=True, text=True
-    )
+    result = run_serial_python(code, env={"OMP_NUM_THREADS": str(threads)})
     assert result.returncode == 0, result.stderr
 
 
@@ -157,10 +152,7 @@ def test_the_c_version_on_several_threads():
         np.testing.assert_allclose(field, expected, rtol=1e-12, atol=1e-12)
         """
     )
-    env = {**os.environ, "OMP_NUM_THREADS": "3"}
-    result = subprocess.run(
-        [sys.executable, "-c", code], env=env, capture_output=True, text=True
-    )
+    result = run_serial_python(code, env={"OMP_NUM_THREADS": "3"})
     assert result.returncode == 0, result.stderr
 
 
@@ -186,8 +178,5 @@ def test_the_threaded_deposits_skip_nan_positions_of_zero_values():
             np.testing.assert_allclose(field.sum(), values.sum(), rtol=1e-12)
         """
     )
-    env = {**os.environ, "OMP_NUM_THREADS": "3"}
-    result = subprocess.run(
-        [sys.executable, "-c", code], env=env, capture_output=True, text=True
-    )
+    result = run_serial_python(code, env={"OMP_NUM_THREADS": "3"})
     assert result.returncode == 0, result.stderr

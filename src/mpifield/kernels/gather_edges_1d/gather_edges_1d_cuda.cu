@@ -7,11 +7,11 @@
 #include "cunumpy/array_view.cuh"
 #include "mpifield/kernels/linear_cell.cuh"
 
-extern "C" __global__
-void gather_edges_1d(
-    Array2D<double> positions,
+template <typename Real>
+__global__ void gather_edges_1d(
+    Array2D<Real> positions,
     Array2D<double> edges,
-    Array2D<double> result,
+    Array2D<Real> result,
     double lower_x,
     double cell_size_x,
     int num_x,
@@ -20,8 +20,8 @@ void gather_edges_1d(
     const long long marker = blockDim.x * (long long)blockIdx.x + threadIdx.x;
     if (marker >= positions.shape[1]) return;
     int i_left, i_right;
-    double fx;
-    mpifield_linear_cell((positions(0, marker) - lower_x) / cell_size_x, num_x,
+    Real fx;
+    mpifield_linear_cell((positions(0, marker) - Real(lower_x)) / Real(cell_size_x), num_x,
                          periodic_x, &i_left, &i_right, &fx);
-    result(0, marker) = edges(i_left, 0) / cell_size_x;
+    result(0, marker) = Real(edges(i_left, 0)) / Real(cell_size_x);
 }

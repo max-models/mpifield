@@ -16,6 +16,8 @@ hold more than ``MAX_BUFFER_VALUES`` values, are deposited serially.
 ``(nx, components)``.
 """
 
+from typing import TypeVar
+
 import numpy as np
 from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_num
 
@@ -23,6 +25,10 @@ from pyccel.stdlib.internal.openmp import omp_get_max_threads, omp_get_thread_nu
 MIN_PARALLEL_MARKERS = 20000
 # Most values of all the per-thread grid copies together (128 MB).
 MAX_BUFFER_VALUES = 16777216
+
+
+# The markers' element type: float32 or float64 (the field and the arithmetic are float64).
+S = TypeVar("S", "float32", "float64")
 
 
 def _quadratic_cell(
@@ -55,8 +61,8 @@ def _quadratic_cell(
 
 
 def _scatter_chunk_1d(
-    positions: "float[:,:]",
-    values: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
+    values: "S[:,:]",  # noqa: F821,
     buffer: "float[:,:]",
     offset: int,
     first: int,
@@ -76,12 +82,12 @@ def _scatter_chunk_1d(
         # whatever its position
         deposit = False
         for component in range(num_components):
-            if values[component, marker] != 0.0:
+            if float(values[component, marker]) != 0.0:
                 deposit = True
         if not deposit:
             continue
         _quadratic_cell(
-            (positions[0, marker] - lower_x) * inverse_x,
+            (float(positions[0, marker]) - lower_x) * inverse_x,
             num_x,
             periodic_x,
             node_x,
@@ -90,12 +96,12 @@ def _scatter_chunk_1d(
         for a in range(3):
             row = offset + node_x[a]
             for component in range(num_components):
-                buffer[row, component] += weight_x[a] * values[component, marker]
+                buffer[row, component] += weight_x[a] * float(values[component, marker])
 
 
 def scatter_quadratic_1d(
-    positions: "float[:,:]",
-    values: "float[:,:]",
+    positions: "S[:,:]",  # noqa: F821,
+    values: "S[:,:]",  # noqa: F821,
     field: "float[:,:]",
     lower_x: float,
     cell_size_x: float,
