@@ -16,12 +16,19 @@
 // A template over the markers' element type Real (positions and values), deduced from
 // the arguments; the field is double in both.  The double instance is the original
 // arithmetic.  The float one computes the cells, weights, products and warp sums in
-// float (GPUs without full float64 throughput run it many times faster), and converts
-// only each warp sum to double for the atomic add onto the field.
+// float (GPUs without full float64 throughput run it many times faster).  When the
+// float32 grid fits in 48 KiB of shared memory (MPIFIELD_SHARED_FLOAT_VALUES values),
+// each block accumulates its grid in float there and adds the block totals to the
+// double field once, so the double atomics run once per node and block instead of once
+// per cell and warp; larger grids convert each warp sum to double for the atomic add.
+// The caller (mpifield.weighting, shared_mem=4 * field.size) allocates that memory.
 
 #include "cunumpy/array_view.cuh"
 #include "cunumpy/atomic.cuh"
 #include "mpifield/kernels/linear_cell.cuh"
+
+// Must match SHARED_FLOAT_VALUES in mpifield.weighting.
+#define MPIFIELD_SHARED_FLOAT_VALUES 12288
 
 template <typename Real>
 __global__ void scatter_linear_3d(
@@ -44,6 +51,15 @@ __global__ void scatter_linear_3d(
     // no early return: every lane of the warp takes part in the warp operations
     const long long marker = blockDim.x * (long long)blockIdx.x + threadIdx.x;
     const long long num_components = values.shape[0];
+    const long long num_values = (long long)num_x * num_y * num_z * num_components;
+    const bool shared = sizeof(Real) == sizeof(float) &&
+                        num_values <= MPIFIELD_SHARED_FLOAT_VALUES;
+    extern __shared__ float block_field[];
+    if (shared) {
+        for (long long k = threadIdx.x; k < num_values; k += blockDim.x)
+            block_field[k] = 0.0f;
+        __syncthreads();
+    }
     bool alive = false;
     if (marker < positions.shape[1]) {
         for (long long c = 0; c < num_components; ++c) alive |= values(c, marker) != Real(0);
@@ -90,8 +106,25 @@ __global__ void scatter_linear_3d(
                 for (int b = 0; b < 2; ++b)
                     for (int d = 0; d < 2; ++d) {
                         const long long row = ((long long)i[a] * num_y + j[b]) * num_z + k[d];
-                        cunumpy_atomic_add(&field(row, c), (double)sum[4 * a + 2 * b + d]);
+                        const Real total = sum[4 * a + 2 * b + d];
+                        if (shared) {
+                            cunumpy_atomic_add(
+                                &block_field[row * num_components + c], total);
+                        } else {
+                            cunumpy_atomic_add(&field(row, c), (double)total);
+                        }
                     }
+        }
+    }
+    if (shared) {
+        __syncthreads();
+        for (long long k = threadIdx.x; k < num_values; k += blockDim.x) {
+            const float value = block_field[k];
+            if (value != 0.0f) {
+                const long long c = k % num_components;
+                const long long row = k / num_components;
+                cunumpy_atomic_add(&field(row, c), (double)value);
+            }
         }
     }
 }

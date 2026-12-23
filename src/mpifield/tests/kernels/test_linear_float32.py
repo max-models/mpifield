@@ -4,8 +4,9 @@ The Pyccel versions read float32 markers as double and compute in double: their 
 is that of the float64 markers rounded to float32. The CUDA versions are templates whose
 float instance computes in float; they run here on the CPU through cunumpy's emulator
 (the gathers and the 1D deposit; the 2D and 3D deposits use warp shuffles, checked in
-``test_cuda_emulated.py``). `Weighting.scatter_block` and `Weighting.gather_block` give
-float32 markers to these kernels as they are.
+``test_cuda_emulated.py``, shared-memory block sums and the warp-summed fallback both).
+`Weighting.scatter_block` and `Weighting.gather_block` give float32 markers to these
+kernels as they are.
 """
 
 from __future__ import annotations
@@ -246,3 +247,73 @@ def test_the_cuda_float32_1d_deposit_agrees_with_the_pyccel_one(periodic):
     instance = KERNELS["scatter_linear_1d"].cuda_kernel.kernel_for(*args)
     emulate_cuda_kernel(instance, *args, n_threads=125, block=32, shared_mem=8 * num)
     _assert_close(field, expected, 1e-5)
+
+
+#: 48 KiB of float values: the default dynamic shared memory per CUDA block.
+SHARED_FLOAT_VALUES = 48 * 1024 // 4
+
+
+@pytest.mark.parametrize(
+    ("ndim", "shape", "fits"),
+    [
+        (2, (96, 64), True),
+        (2, (97, 64), False),
+        (3, (16, 16, 24), True),
+        (3, (16, 16, 25), False),
+    ],
+)
+def test_scatter_block_requests_cuda_shared_memory_up_to_48_kib(
+    monkeypatch, ndim, shape, fits
+):
+    """Float32 grids at 12288 values request 4 * values bytes, one above none."""
+    import mpifield.weighting as weighting
+
+    assert weighting.SHARED_FLOAT_VALUES == SHARED_FLOAT_VALUES
+    periodic = (1,) * ndim
+    positions, values = _markers(ndim, periodic, n=200)
+    positions, values = positions.astype(np.float32), values.astype(np.float32)
+    field = np.zeros((*shape, NCOMP))
+    assert (field.size == SHARED_FLOAT_VALUES) == fits
+    grid = BlockGrid.from_geometry(LOWER[:ndim], SPACING[:ndim], shape, periodic)
+    calls = []
+    kernel = getattr(weighting, f"scatter_linear_{ndim}d")
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs)
+        return kernel(*args, **kwargs)
+
+    monkeypatch.setattr(weighting, f"scatter_linear_{ndim}d", spy)
+    LINEAR.scatter_block(positions, values, field, grid)
+    expected = 4 * field.size if fits else 0
+    assert [call["shared_mem"] for call in calls] == [expected]
+
+
+@pytest.mark.parametrize("ndim", [2, 3])
+def test_scatter_block_does_not_request_shared_memory_for_float64(monkeypatch, ndim):
+    import mpifield.weighting as weighting
+
+    periodic = (1,) * ndim
+    positions, values = _markers(ndim, periodic, n=200)
+    field = np.zeros((*SHAPES[ndim], NCOMP))
+    calls = []
+    kernel = getattr(weighting, f"scatter_linear_{ndim}d")
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs)
+        return kernel(*args, **kwargs)
+
+    monkeypatch.setattr(weighting, f"scatter_linear_{ndim}d", spy)
+    LINEAR.scatter_block(positions, values, field, _grid(ndim, periodic))
+    assert [call["shared_mem"] for call in calls] == [0]
+
+
+@pytest.mark.parametrize("ndim", [1, 2, 3])
+def test_an_empty_deposit_does_not_launch_a_kernel(monkeypatch, ndim):
+    calls = _spy(monkeypatch, KERNELS[f"scatter_linear_{ndim}d"])
+    periodic = PERIODIC[ndim][-1]
+    positions = np.empty((ndim, 0), dtype=np.float32)
+    values = np.empty((NCOMP, 0), dtype=np.float32)
+    field = np.full((*SHAPES[ndim], NCOMP), 0.5)
+    LINEAR.scatter_block(positions, values, field, _grid(ndim, periodic))
+    assert calls == []
+    assert np.all(field == 0.5)

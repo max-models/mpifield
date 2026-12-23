@@ -39,10 +39,11 @@ struct dim3_ { unsigned x, y, z; };
 static dim3_ threadIdx, blockDim, blockIdx, gridDim;
 #define __shared__
 inline void __syncthreads() {} // every emulated block has one thread
-double block_field[6144];
+float block_field[12288];
 double block_memory[6144];
+static long long float_atomic_calls = 0;
 inline double atomicAdd(double* p, double v) { double o = *p; *p += v; return o; }
-inline float atomicAdd(float* p, float v) { float o = *p; *p += v; return o; }
+inline float atomicAdd(float* p, float v) { ++float_atomic_calls; float o = *p; *p += v; return o; }
 inline int atomicAdd(int* p, int v) { int o = *p; *p += v; return o; }
 inline unsigned atomicAdd(unsigned* p, unsigned v) { unsigned o = *p; *p += v; return o; }
 inline unsigned long long atomicAdd(unsigned long long* p, unsigned long long v) { unsigned long long o = *p; *p += v; return o; }
@@ -92,7 +93,7 @@ def _view(name, array, ndim):
     )
 
 
-def _run(tmp_path, kernel, arrays, views, call, outputs):
+def _run(tmp_path, kernel, arrays, views, call, outputs, count_float_atomics=False):
     """Compile `kernel` with a main that calls it for each thread and prints `outputs`."""
     n_threads, call = call
     body = "".join(_c_array(name, a) for name, a in arrays.items())
@@ -107,6 +108,8 @@ def _run(tmp_path, kernel, arrays, views, call, outputs):
         f'printf("%.17g\\n", (double){name}[i]);\n'
         for name in outputs
     )
+    if count_float_atomics:
+        body += 'printf("COUNTER %lld\\n", float_atomic_calls);\n'
     body += "return 0; }\n"
     source = tmp_path / "kernel.cpp"
     exe = tmp_path / "kernel"
@@ -127,12 +130,20 @@ def _run(tmp_path, kernel, arrays, views, call, outputs):
     printed = subprocess.run(
         [str(exe)], capture_output=True, text=True, check=True
     ).stdout
+    counter = None
+    if count_float_atomics:
+        lines = printed.splitlines()
+        assert lines[-1].startswith("COUNTER ")
+        counter = int(lines[-1].split()[1])
+        printed = "\n".join(lines[:-1])
     values = np.array([float(v) for v in printed.split()])
     results, start = [], 0
     for name in outputs:
         size = arrays[name].size
         results.append(values[start : start + size].reshape(arrays[name].shape))
         start += size
+    if count_float_atomics:
+        return results, counter
     return results
 
 
@@ -857,6 +868,67 @@ def test_the_float32_linear_deposits_agree_with_the_pyccel_ones(
     scale = np.abs(expected).max()
     np.testing.assert_allclose(result, expected, rtol=0, atol=1e-5 * scale)
     assert not np.array_equal(result, expected)  # float arithmetic, not double
+
+
+@pytest.mark.parametrize(
+    ("ndim", "shape", "above"),
+    [
+        (2, (96, 64), (97, 64)),
+        (3, (16, 16, 24), (16, 16, 25)),
+    ],
+)
+def test_the_shared_memory_limit_uses_shared_at_12288_and_fallback_above(
+    tmp_path, ndim, shape, above
+):
+    """Float32 deposits use float shared atomics at exactly 12288 values, not above."""
+    rng = np.random.default_rng(11)
+    n, ncomp = 50, 2
+    lower = np.array([0.0, -1.0, 2.0])[:ndim]
+    spacing = np.array([0.25, 0.5, 0.1])[:ndim]
+    name = f"scatter_linear_{ndim}d"
+    template = KERNELS[name].cuda_kernel
+    assert "#define MPIFIELD_SHARED_FLOAT_VALUES 12288" in template.source
+    for grid_shape, shared in ((shape, True), (above, False)):
+        periodic = (1,) * ndim
+        upper = lower + spacing * np.array(grid_shape)
+        points = np.ascontiguousarray(
+            rng.uniform(lower, upper, (n, ndim)).T, dtype=np.float32
+        )
+        values = rng.normal(size=(ncomp, n)).astype(np.float32)
+        geometry = (
+            *(float(v) for v in lower),
+            *(float(v) for v in spacing),
+            *grid_shape,
+            *(int(p) for p in periodic),
+        )
+        nodes = (int(np.prod(grid_shape)), ncomp) if ndim == 3 else (*grid_shape, ncomp)
+        assert ((int(np.prod(grid_shape)) * ncomp) == 12288) == shared
+        expected = np.zeros(nodes)
+        KERNELS[name].host_kernel.kernel.get("numpy")(
+            points, values, expected, *geometry
+        )
+        arrays = {"positions": points, "values": values, "field": np.zeros(nodes)}
+        call = (
+            n,
+            f"{name}(positions_view, values_view, field_view, "
+            + ", ".join(repr(v) for v in geometry)
+            + ")",
+        )
+        (result,), float_calls = _run(
+            tmp_path,
+            template,
+            arrays,
+            {"positions": 2, "values": 2, "field": 3 if ndim == 2 else 2},
+            call,
+            ["field"],
+            count_float_atomics=True,
+        )
+        scale = np.abs(expected).max()
+        np.testing.assert_allclose(result, expected, rtol=0, atol=1e-5 * scale)
+        if shared:
+            assert float_calls > 0
+        else:
+            assert float_calls == 0
 
 
 def _scale_of(expected):
