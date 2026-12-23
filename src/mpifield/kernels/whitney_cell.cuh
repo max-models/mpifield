@@ -11,7 +11,9 @@
 #ifndef MPIFIELD_KERNELS_WHITNEY_CELL_CUH
 #define MPIFIELD_KERNELS_WHITNEY_CELL_CUH
 
+#ifndef __CUDACC_RTC__  // NVRTC has no math.h: the functions are built in
 #include <math.h>
+#endif
 
 __device__ __forceinline__ double mpifield_whitney_floor(double x) { return floor(x); }
 __device__ __forceinline__ float mpifield_whitney_floor(float x) { return floorf(x); }
