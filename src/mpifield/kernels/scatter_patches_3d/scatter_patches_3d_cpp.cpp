@@ -141,45 +141,54 @@ void deposit_bounded(
 
     i64 p = first;
     for (; p + 3 < last; p += 4) {
-        i64 base[4], sx[4], sy[4], sz[4];
-        double w00[4], w10[4], w01[4], w11[4], fz[4];
+        double posx[4], posy[4], posz[4];
+        i64 cellx[4], celly[4], cellz[4], patch_of[4];
         bool all_clean = true;
         for (int a = 0; a < 4; ++a) {
             const i64 idx = p + a;
-            const double position_x = ((double)pxa[idx] - origin_x) * inverse_x;
-            const double position_y = ((double)pya[idx] - origin_y) * inverse_y;
-            const double position_z = ((double)pza[idx] - origin_z) * inverse_z;
-            if (!(position_x >= 0.0 && position_x <= nx && position_y >= 0.0
-                  && position_y <= ny && position_z >= 0.0 && position_z <= nz)) {
+            posx[a] = ((double)pxa[idx] - origin_x) * inverse_x;
+            posy[a] = ((double)pya[idx] - origin_y) * inverse_y;
+            posz[a] = ((double)pza[idx] - origin_z) * inverse_z;
+            if (!(posx[a] >= 0.0 && posx[a] <= nx && posy[a] >= 0.0
+                  && posy[a] <= ny && posz[a] >= 0.0 && posz[a] <= nz)) {
                 all_clean = false;
                 break;
             }
-            i64 cell_x = (i64)position_x;
-            i64 cell_y = (i64)position_y;
-            i64 cell_z = (i64)position_z;
-            if (cell_x > num_x - 1) cell_x = num_x - 1;
-            if (cell_y > num_y - 1) cell_y = num_y - 1;
-            if (cell_z > num_z - 1) cell_z = num_z - 1;
-            const i64 patch = (i64)patch_map[
-                ((cell_x >> map_shift) * map_y + (cell_y >> map_shift)) * map_z
-                + (cell_z >> map_shift)];
-            if (patch < 0) {
+            cellx[a] = (i64)posx[a];
+            celly[a] = (i64)posy[a];
+            cellz[a] = (i64)posz[a];
+            if (cellx[a] > num_x - 1) cellx[a] = num_x - 1;
+            if (celly[a] > num_y - 1) celly[a] = num_y - 1;
+            if (cellz[a] > num_z - 1) cellz[a] = num_z - 1;
+            patch_of[a] = (i64)patch_map[
+                ((cellx[a] >> map_shift) * map_y + (celly[a] >> map_shift)) * map_z
+                + (cellz[a] >> map_shift)];
+            if (patch_of[a] < 0) {
                 all_clean = false;
                 break;
             }
+        }
+        if (!all_clean) {
+            for (int a = 0; a < 4; ++a) one(p + a);
+            continue;
+        }
+        i64 base[4], sx[4], sy[4], sz[4];
+        double w00[4], w10[4], w01[4], w11[4], fz[4];
+        for (int a = 0; a < 4; ++a) {
+            const i64 patch = patch_of[a];
             const i64 shift = (i64)patch_shift[patch];
-            const i64 node_x = cell_x >> shift;
-            const i64 node_y = cell_y >> shift;
-            const i64 node_z = cell_z >> shift;
+            const i64 node_x = cellx[a] >> shift;
+            const i64 node_y = celly[a] >> shift;
+            const i64 node_z = cellz[a] >> shift;
             sx[a] = patch_strides[3 * patch];
             sy[a] = patch_strides[3 * patch + 1];
             sz[a] = 1;
             const double inverse = mpifield_patches::inverse_power_of_two(shift);
-            const double fx = (position_x - (double)(node_x << shift)) * inverse;
-            const double fy = (position_y - (double)(node_y << shift)) * inverse;
-            const double fz_a = (position_z - (double)(node_z << shift)) * inverse;
+            const double fx = (posx[a] - (double)(node_x << shift)) * inverse;
+            const double fy = (posy[a] - (double)(node_y << shift)) * inverse;
+            const double fz_a = (posz[a] - (double)(node_z << shift)) * inverse;
             const double gx = 1.0 - fx, gy = 1.0 - fy;
-            const double value = (double)values[idx];
+            const double value = (double)values[p + a];
             base[a] = patch_base[patch] + node_x * sx[a] + node_y * sy[a]
                 + node_z * sz[a];
             w00[a] = gx * gy * value;
@@ -187,10 +196,6 @@ void deposit_bounded(
             w01[a] = gx * fy * value;
             w11[a] = fx * fy * value;
             fz[a] = fz_a;
-        }
-        if (!all_clean) {
-            for (int a = 0; a < 4; ++a) one(p + a);
-            continue;
         }
         for (int a = 0; a < 4; ++a) {
             const double gz = 1.0 - fz[a];
