@@ -1,4 +1,4 @@
-"""Fused linear deposit and gather across patches
+"""Fused deposit and gather
 
 The ``scatter_patches_1d``, ``scatter_patches_2d`` and ``scatter_patches_3d`` kernels
 deposit the linear (cloud-in-cell) weights of markers into the flat node arrays of many
