@@ -22,6 +22,10 @@ compiled on first use: importing this module needs neither Pyccel nor CuPy. CUDA
 sources include mpifield's header relative to the source root:
 ``#include "mpifield/kernels/linear_cell.cuh"``.
 
+The ``scatter_patches_1d/2d/3d`` kernels are the linear deposit into the flat node arrays
+of a set of patches at once, described by a finest-lattice patch map and per-patch block
+metadata (C++, Pyccel, NumPy and CUDA; no Metal version yet).
+
 The kernels are the linear (``*_linear_*``), quadratic (``*_quadratic_*``) and spline
 (``*_spline_*``: B-splines of degree 0 to 3, chosen by their last argument ``degree``;
 no Metal version yet) deposits and gathers of `mpifield.weighting`, and the edge gathers
@@ -57,6 +61,9 @@ __all__ = ["KERNELS", "KERNEL_NAMES", "METAL_KERNEL_NAMES", "metal_kernel"]
 
 #: The kernels, by name.
 KERNEL_NAMES = (
+    "scatter_patches_1d",
+    "scatter_patches_2d",
+    "scatter_patches_3d",
     "gather_linear_1d",
     "gather_linear_2d",
     "gather_linear_3d",
@@ -125,6 +132,7 @@ METAL_KERNEL_NAMES = tuple(
             "scatter_forms",
             "gather_line_",  # with the underscore: gather_linear_* has one
             "scatter_line_",
+            "scatter_patches",
         )
     )
 )

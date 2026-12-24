@@ -186,8 +186,8 @@ def test_deposit_and_gather_are_transposes(ndim, periodic, weighting):
     )
 
 
-def test_kernels_import_and_run_numpy_without_pyccel():
-    """In the browser there is no Pyccel: every kernel imports and runs its NumPy version."""
+def test_kernels_import_and_run_without_pyccel():
+    """Without Pyccel every kernel imports and runs its C++ or NumPy version."""
     code = textwrap.dedent(
         """
         import importlib.abc
@@ -214,7 +214,7 @@ def test_kernels_import_and_run_numpy_without_pyccel():
         for name in KERNEL_NAMES:
             kernel = KERNELS[name]
             host = kernel.host_kernel.kernel
-            assert host.selected() == "numpy", (name, host.errors)
+            assert host.selected() in ("numpy", "cpp"), (name, host.errors)
             assert kernel.host_parameters(), name
         assert not any(key.split(".")[0] == "pyccel" for key in sys.modules)
         """
