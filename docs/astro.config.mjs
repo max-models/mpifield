@@ -22,6 +22,7 @@ export default defineDocs({
 			'mpifield.bsplines': 'Clamped splines in 1D',
 			'mpifield.weighting': 'Deposit and gather',
 			'mpifield.field': 'Halos, gradient, smoothing',
+			'mpifield.faces': 'Field on faces',
 			'mpifield.prescribed': 'Prescribed fields',
 			'mpifield.evaluate': 'Evaluation',
 		},

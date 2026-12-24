@@ -102,6 +102,24 @@ cell of a position at a cost that does not grow with the number of nodes.
 
 <MethodCard name="mpifield.kernels.line_cell.line_cell" headingLevel={3} />
 
+## Magnetic field on faces
+
+A given magnetic field goes on the **[faces](/mpifield/numerics/faces/)** of a uniform or graded grid
+(`FaceField`) from its vector potential: the line integrals of $\mathbf A$ along the edges give the
+flux through every face as the circulation around it. An edge enters the net flux out of a cell
+twice, with opposite signs, so the discrete divergence is zero to round-off, also when the integrals
+are not exact. A field tabulated on the nodes and interpolated has a divergence of second order in
+the cell size instead. The value of a face is the mean of the normal component over it. In 2D nothing
+depends on the third coordinate.
+
+The round-off of the divergence is that of $\max|\mathbf A| / h^2$, so a large constant in
+$\mathbf A$ costs digits. Faces cut obliquely by the side of a magnet, where the derivative of
+$\mathbf A$ jumps, keep an error that smaller cells do not reduce: for a cylinder magnet up to
+about 1 % of its polarization with 4 quadrature points per edge and 0.3 % with 8 (`quadrature_points`),
+depending on where its side crosses the edges.
+
+<MethodCard name="mpifield.faces.FaceField" headingLevel={3} />
+
 ## Over MPI ranks
 
 Each rank stores its block of the grid with halo nodes, at least as many as the weighting needs
