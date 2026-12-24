@@ -283,13 +283,13 @@ def test_a_periodic_field_with_one_component_at_round_off():
     assert np.abs(field.values[..., 0]).max() < 1e-14
 
 
-@pytest.mark.parametrize("place", ["everywhere", "nodes", "first point of a cell"])
+@pytest.mark.parametrize("place", ["everywhere", "nodes", "first point", "last point"])
 @pytest.mark.parametrize("ndim", [2, 3])
 def test_how_far_the_two_sides_of_a_seam_may_differ(ndim, place):
     """1e-12 of max|A| (1 / h_b + 1 / h_c), with max|A| over all components and points.
 
     The largest A is an A_x, which B_x does not contain, at every point, only on the
-    nodes of x (never on an edge along x) or only at the first point of the quadrature.
+    nodes of x (never on an edge along x) or only at the first or last point of the quadrature.
     """
     axes = [np.linspace(0.0, 0.75, 4), np.linspace(0.0, 1.0, 5), np.linspace(0, 2, 5)]
     allowed = 1e-12 * 3.0 * (4.0 if ndim == 2 else 4.0 + 2.0)
@@ -298,9 +298,15 @@ def test_how_far_the_two_sides_of_a_seam_may_differ(ndim, place):
         def potential(points):
             values = np.zeros((3, points.shape[1]))
             within = points[0] / 0.25 % 1.0
-            largest = {"everywhere": within >= 0.0, "nodes": within == 0.0}
-            first = (within > 0.0) & (within < 0.2)
-            values[0] = 3.0 * largest.get(place, first)
+            values[0] = (
+                -3.0
+                * {
+                    "everywhere": within >= 0.0,
+                    "nodes": within == 0.0,
+                    "first point": (within > 0.0) & (within < 0.2),
+                    "last point": within > 0.8,
+                }[place]
+            )
             values[2] = jump * points[1] * (points[0] >= 1.0)
             return values
 
