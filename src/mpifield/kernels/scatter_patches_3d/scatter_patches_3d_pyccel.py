@@ -11,6 +11,8 @@ the wall as the end of its cell. The map gives the local patch (``-1`` in a gap,
 from math import floor
 from typing import TypeVar
 
+import numpy as np
+
 S = TypeVar("S", "float32", "float64")
 
 #: The spacing of float64 at 1.
@@ -83,8 +85,8 @@ def scatter_patches_3d(
         local_z = position_z
         if periodic[0] == 1:
             if not (position_x >= 0.0 and position_x < nx):
-                local_x = position_x - nx * floor(position_x / nx)
-            cell_x = int(floor(local_x))
+                local_x = position_x - nx * np.floor(position_x / nx)
+            cell_x = int(np.floor(local_x))
             if cell_x > num_x - 1:
                 cell_x = num_x - 1
             if cell_x < 0:
@@ -97,8 +99,8 @@ def scatter_patches_3d(
                 cell_x = num_x - 1
         if periodic[1] == 1:
             if not (position_y >= 0.0 and position_y < ny):
-                local_y = position_y - ny * floor(position_y / ny)
-            cell_y = int(floor(local_y))
+                local_y = position_y - ny * np.floor(position_y / ny)
+            cell_y = int(np.floor(local_y))
             if cell_y > num_y - 1:
                 cell_y = num_y - 1
             if cell_y < 0:
@@ -111,8 +113,8 @@ def scatter_patches_3d(
                 cell_y = num_y - 1
         if periodic[2] == 1:
             if not (position_z >= 0.0 and position_z < nz):
-                local_z = position_z - nz * floor(position_z / nz)
-            cell_z = int(floor(local_z))
+                local_z = position_z - nz * np.floor(position_z / nz)
+            cell_z = int(np.floor(local_z))
             if cell_z > num_z - 1:
                 cell_z = num_z - 1
             if cell_z < 0:

@@ -11,6 +11,8 @@ the wall as the end of its cell. The map gives the local patch (``-1`` in a gap,
 from math import floor
 from typing import TypeVar
 
+import numpy as np
+
 S = TypeVar("S", "float32", "float64")
 
 #: The spacing of float64 at 1.
@@ -67,8 +69,8 @@ def scatter_patches_1d(
         local_x = position_x
         if periodic[0] == 1:
             if not (position_x >= 0.0 and position_x < num_x):
-                local_x = position_x - num_x * floor(position_x / num_x)
-            cell_x = int(floor(local_x))
+                local_x = position_x - num_x * np.floor(position_x / num_x)
+            cell_x = int(np.floor(local_x))
             if cell_x > num_x - 1:
                 cell_x = num_x - 1
             if cell_x < 0:

@@ -234,13 +234,62 @@ def test_empty_and_single_marker():
         case = _case(ndim)
         name = f"scatter_patches_{ndim}d"
         empty = np.empty((ndim, 0))
-        args = _args(case, empty, np.empty(0))
-        _run(name, "cpp", args)
-        assert not np.any(args[12]) and args[13][0] == 0
+        expected = _args(case, empty, np.empty(0))
+        _run(name, "cpp", expected)
+        assert not np.any(expected[12]) and expected[13][0] == 0
         point, value = _markers(case, n=1)
-        args = _args(case, point, value)
-        _run(name, "cpp", args)
-        assert np.sum(args[12]) == pytest.approx(float(value[0]), rel=1e-13, abs=1e-13)
+        single = _args(case, point, value)
+        _run(name, "cpp", single)
+        assert np.sum(single[12]) == pytest.approx(
+            float(value[0]), rel=1e-13, abs=1e-13
+        )
+        # Pyccel's wrappers refuse empty arrays (the caller skips them)
+        args = _args(case, empty, np.empty(0))
+        _run(name, "numpy", args)
+        assert not np.any(args[12]) and args[13][0] == 0
+        for version in VERSIONS[1:]:
+            args = _args(case, point, value)
+            _run(name, version, args)
+            np.testing.assert_allclose(args[12], single[12], rtol=1e-13, atol=1e-13)
+
+
+@pytest.mark.parametrize("ndim", [1, 2, 3])
+def test_subnormal_and_huge_periodic_positions(ndim):
+    """Every version clamps a negative subnormal and bounds huge positions the same."""
+    name = f"scatter_patches_{ndim}d"
+    case = _case(ndim, (True,))
+    small = np.nextafter(0.0, 1.0)
+    values = [
+        (-small, True),
+        (-2.0 * small, True),
+        (-1e-16, True),
+        (0.0, True),
+        (1e100, True),
+        (1e300, False),
+        (-1e300, False),
+        (np.nan, False),
+        (np.inf, False),
+    ]
+    versions = list(VERSIONS)
+    if kernel_testing.emulation_compiler() is not None:
+        versions.append("cuda")
+    spacing = case["spacing"]
+    for x, accepted in values:
+        cells = [x] + [0.37] * (ndim - 1)
+        points = np.ascontiguousarray(
+            (np.array(cells)[:, None] * spacing[:, None]), dtype=float
+        )
+        charges = np.array([1.0])
+        expected = _args(case, points, charges)
+        _run(name, "cpp", expected)
+        assert np.sum(expected[12]) == pytest.approx(
+            1.0 if accepted else 0.0, rel=1e-12, abs=1e-12
+        )
+        assert np.abs(expected[12]).max() <= 1.0 + 1e-12
+        for version in versions[1:]:
+            args = _args(case, points, charges)
+            _run(name, version, args)
+            np.testing.assert_allclose(args[12], expected[12], rtol=1e-12, atol=1e-12)
 
 
 @EMULATOR

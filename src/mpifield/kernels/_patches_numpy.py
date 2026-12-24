@@ -132,19 +132,21 @@ def scatter_patches(
     points = np.asarray(points, dtype=float)[:, :count]
     values = np.asarray(values, dtype=float)
     position = (points - origin[:, None]) / spacing[:, None]
-    valid = np.isfinite(position).all(axis=0)
+    # NaN, infinite positions and positions more than 1e300 cells out deposit
+    # nothing, as in the compiled versions
+    valid = ((position > -1.0e300) & (position < 1.0e300)).all(axis=0)
     cell, local = [], []
     for axis in range(ndim):
-        index = np.floor(np.where(valid, position[axis], 0.0)).astype(np.int64)
+        safe = np.where(valid, position[axis], 0.0)
         if periodic[axis]:
-            index = index % cells[axis]
-            wrapped = position[axis] - cells[axis] * np.floor(
-                position[axis] / cells[axis]
-            )
+            # wrap the local position as the compiled versions do, then limit
+            # the cell from below too (a negative subnormal stays just below 0)
+            wrapped = safe - cells[axis] * np.floor(safe / cells[axis])
+            index = np.clip(np.floor(wrapped).astype(np.int64), 0, cells[axis] - 1)
         else:
-            valid &= (position[axis] >= 0.0) & (position[axis] <= cells[axis])
-            index = np.clip(index, 0, cells[axis] - 1)
-            wrapped = position[axis]
+            valid &= (safe >= 0.0) & (safe <= cells[axis])
+            wrapped = safe
+            index = np.clip(np.floor(safe).astype(np.int64), 0, cells[axis] - 1)
         cell.append(index)
         local.append(wrapped)
     leaf = patch_map[_map_index(cell, map_cells, map_shift)]
