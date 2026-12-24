@@ -53,7 +53,8 @@ def linear_cell(
     if periodic:
         rel = np.mod(rel, num_nodes)
         # round-off can wrap a position just below 0 to num_nodes: the last cell's end
-        left = np.minimum(np.floor(rel).astype(np.int_), num_nodes - 1)
+        # (a NaN or infinite position: node 0, with a NaN fraction, as on a bounded axis)
+        left = np.clip(np.floor(rel).astype(np.int_), 0, num_nodes - 1)
         right = (left + 1) % num_nodes
         fraction = np.clip(rel - left, 0.0, 1.0)
         return left, right, fraction

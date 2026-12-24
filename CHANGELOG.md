@@ -19,6 +19,9 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A marker just below 0 on a periodic axis (`-1e-17` cells), which round-off wraps to the
   period itself, puts its linear weight on node 0 in the NumPy, CUDA and Metal kernels too,
   as in the Pyccel and C ones; it was one node off, on node 1.
+- A NaN or infinite position on a periodic axis gives a node of the grid and a NaN weight in the
+  NumPy, CUDA and Metal linear kernels, as before the change above and as on a bounded axis; the
+  NumPy gather raised an `IndexError`.
 
 ### Added
 
