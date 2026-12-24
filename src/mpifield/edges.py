@@ -57,7 +57,7 @@ from mpifield.kernels.gather_edges_3d import kernel as gather_edges_3d
 from mpifield.kernels.gather_edges_spline_1d import kernel as gather_edges_spline_1d
 from mpifield.kernels.gather_edges_spline_2d import kernel as gather_edges_spline_2d
 from mpifield.kernels.gather_edges_spline_3d import kernel as gather_edges_spline_3d
-from mpifield.weighting import _WithDegree
+from mpifield.weighting import _no_positions, _WithDegree
 
 __all__ = ["CUBIC_EDGES", "QUADRATIC_EDGES", "WHITNEY", "EdgeWeighting"]
 
@@ -184,13 +184,16 @@ class EdgeWeighting:
         """Write the field of ``edges``, a block on ``grid``, at ``positions`` into ``result``.
 
         ``positions`` and ``result`` are ``(ndim, N)``; ``result`` may be on either side
-        of ``edges``, and the kernel runs on the side of ``edges``.
+        of ``edges``, and the kernel runs on the side of ``edges``. Without markers
+        (``N = 0``) no kernel runs.
         """
         kernel = self.gather_kernel(self._check(edges, grid))
         dtype = _marker_dtype(positions, result)
         positions = xp.kernels.as_kernel_array(
             positions, like=edges, dtype=dtype, strided=True
         )
+        if _no_positions(positions, result):
+            return
         values = xp.kernels.as_kernel_array(edges, like=edges, dtype=float)
         with xp.kernels.kernel_output(
             result, like=edges, dtype=dtype, strided=True
@@ -225,6 +228,8 @@ class EdgeWeighting:
             raise ValueError(
                 f"paths from {start.shape} to {end.shape} for {charges.shape[0]} charges"
             )
+        if start.shape[-1] == 0:  # no paths: nothing to deposit
+            return
         with xp.kernels.kernel_output(edges, like=edges, dtype=float) as buffer:
             kernel(start, end, charges, buffer, *grid.geometry)
 

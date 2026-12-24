@@ -622,3 +622,30 @@ def test_a_field_on_a_cut_grid_takes_its_blocks() -> None:
     field = Field.on_grid(grid, num_components=2)
     assert field.proc_index_bounds == grid.proc_index_bounds
     assert tuple(field.field_data.layout.index_bounds[0]) == grid.proc_index_bounds[0]
+
+
+@pytest.mark.mpi(min_size=2)
+@pytest.mark.parametrize("weighting", [LINEAR, QUADRATIC, CUBIC], ids=repr)
+def test_ranks_without_markers_gather_and_deposit_nothing(weighting) -> None:
+    """All markers on the first rank: the others take part in the halo exchange only."""
+    comm = MPI.COMM_WORLD
+    size = comm.Get_size()
+    field = Field(
+        ndim=2,
+        lower_bound=(0.0, 0.0),
+        upper_bound=(1.0, 1.0),
+        num_gridpoints=(8 * size + 1, 9),
+        num_ghost_points=2,
+        comm=comm,
+        domain_decomposition=(True, False),
+    )
+    count = 5 if comm.Get_rank() == 0 else 0
+    # inside the first block of every decomposition, away from its edges
+    points = xp.asarray(np.linspace(0.2, 0.5, 2 * count).reshape(2, count) / size)
+    field.scatter(points, xp.ones((1, count)), weighting)
+    field.exchange_halos()
+    assert float(field.to_ndarray().sum()) == pytest.approx(5.0)
+    field.local_with_halos[...] = 2.5
+    gathered = xp.to_numpy(field.gather(points, weighting))
+    assert gathered.shape == (1, count)
+    np.testing.assert_allclose(gathered, 2.5)
