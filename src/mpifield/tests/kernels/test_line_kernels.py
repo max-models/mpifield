@@ -559,7 +559,7 @@ def test_most_buckets_lie_in_one_cell(nodes):
     line = LineGrid.from_nodes(nodes)
     assert line.buckets.size - 1 == BUCKETS_PER_CELL * line.num_cells
     shared = np.count_nonzero(np.diff(line.buckets))
-    assert shared <= line.num_cells
+    assert shared <= (line.buckets.size - 1) / 8
 
 
 def test_the_table_reaches_a_last_cell_at_round_off():
