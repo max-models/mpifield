@@ -52,7 +52,7 @@ __global__ void gather_patches_1d(
     const double far_x = fabs(origin_x) / spacing(0);
     const int periodic_x = periodic(0) == 1;
     double local_x = ((double)points(0, point) - origin_x) * inverse_x;
-    if (!(local_x > -1.0e300 && local_x < 1.0e300)) return;
+    if (!isfinite(local_x)) return;
     long long cell_x;
     if (periodic_x) {
         if (!(local_x >= 0.0 && local_x < (double)num_x))

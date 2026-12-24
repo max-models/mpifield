@@ -72,9 +72,9 @@ def gather_patches_2d(
         result[point] = 0.0
         position_x = (float(points[0, point]) - origin_x) * inverse_x
         position_y = (float(points[1, point]) - origin_y) * inverse_y
-        if not (position_x > -1.0e300 and position_x < 1.0e300):
+        if not np.isfinite(position_x):
             continue
-        if not (position_y > -1.0e300 and position_y < 1.0e300):
+        if not np.isfinite(position_y):
             continue
         local_x = position_x
         local_y = position_y

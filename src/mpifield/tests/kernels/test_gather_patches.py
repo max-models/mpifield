@@ -242,7 +242,7 @@ def test_subnormal_and_huge_periodic_positions(ndim):
         expected = _gather_args(case, points)
         _run(name, "cpp", expected)
         assert np.isfinite(expected[12][0])
-        if x in (1e300, -1e300, np.nan, np.inf):
+        if x in (np.nan, np.inf):
             assert expected[12][0] == 0.0
         for version in versions[1:]:
             args = _gather_args(case, points)
@@ -265,3 +265,33 @@ def test_cuda_emulation_agrees_with_cpp(ndim, dtype):
     _run(name, "cuda", actual)
     np.testing.assert_allclose(actual[12], expected[12], rtol=1e-12, atol=1e-12)
     assert (actual[13][0] > 0) == (expected[13][0] > 0)
+
+
+@pytest.mark.parametrize("ndim", [1, 2, 3])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_the_gpu_gather_matches_the_host(ndim, dtype):
+    cupy = pytest.importorskip("cupy")
+    if "fake" in cupy.__version__:
+        pytest.skip("cunumpy's fake CuPy cannot compile CUDA kernels")
+    try:
+        cupy.cuda.runtime.getDeviceCount()
+    except cupy.cuda.runtime.CUDARuntimeError:
+        pytest.skip("no CUDA device")
+    case = _case(ndim, (True,))
+    case["field"] = np.random.default_rng(9).normal(size=case["field"].size)
+    points, _ = _markers(case, dtype=dtype)
+    name = f"gather_patches_{ndim}d"
+    expected = _gather_args(case, points)
+    _run(name, "cpp", expected)
+    args = _gather_args(case, points)
+    device = tuple(cupy.asarray(a) if isinstance(a, np.ndarray) else a for a in args)
+    with xp.kernels.use_device_kernel_implementation("cuda"):
+        KERNELS[name](*device)
+    cupy.cuda.Stream.null.synchronize()
+    field_before = args[11]
+    np.testing.assert_array_equal(cupy.asnumpy(device[11]), field_before)
+    tolerance = 1e-5 if dtype is np.float32 else 1e-14
+    np.testing.assert_allclose(
+        cupy.asnumpy(device[12]), expected[12], rtol=tolerance, atol=tolerance
+    )
+    assert bool(cupy.asnumpy(device[13])[0]) == bool(expected[13][0])

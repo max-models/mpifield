@@ -65,7 +65,7 @@ def gather_patches_1d(
     for point in range(result.shape[0]):
         result[point] = 0.0
         position_x = (float(points[0, point]) - origin_x) * inverse_x
-        if not (position_x > -1.0e300 and position_x < 1.0e300):
+        if not np.isfinite(position_x):
             continue
         local_x = position_x
         if periodic[0] == 1:

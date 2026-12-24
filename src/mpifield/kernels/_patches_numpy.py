@@ -218,7 +218,7 @@ def gather_patches(
     patch_inv_span = np.asarray(patch_inv_span, dtype=float)
     points = np.asarray(points, dtype=float)[:, :count]
     position = (points - origin[:, None]) / spacing[:, None]
-    valid = ((position > -1.0e300) & (position < 1.0e300)).all(axis=0)
+    valid = np.isfinite(position).all(axis=0)
     cell, local = [], []
     for axis in range(ndim):
         safe = np.where(valid, position[axis], 0.0)

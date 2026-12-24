@@ -62,9 +62,9 @@ __global__ void gather_patches_3d(
     double local_x = ((double)points(0, point) - origin_x) * inverse_x;
     double local_y = ((double)points(1, point) - origin_y) * inverse_y;
     double local_z = ((double)points(2, point) - origin_z) * inverse_z;
-    if (!(local_x > -1.0e300 && local_x < 1.0e300)) return;
-    if (!(local_y > -1.0e300 && local_y < 1.0e300)) return;
-    if (!(local_z > -1.0e300 && local_z < 1.0e300)) return;
+    if (!isfinite(local_x)) return;
+    if (!isfinite(local_y)) return;
+    if (!isfinite(local_z)) return;
     long long cell_x, cell_y, cell_z;
     if (periodic_x) {
         if (!(local_x >= 0.0 && local_x < nx))

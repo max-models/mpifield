@@ -55,8 +55,8 @@ __global__ void gather_patches_2d(
     const int periodic_x = periodic(0) == 1, periodic_y = periodic(1) == 1;
     double local_x = ((double)points(0, point) - origin_x) * inverse_x;
     double local_y = ((double)points(1, point) - origin_y) * inverse_y;
-    if (!(local_x > -1.0e300 && local_x < 1.0e300)) return;
-    if (!(local_y > -1.0e300 && local_y < 1.0e300)) return;
+    if (!isfinite(local_x)) return;
+    if (!isfinite(local_y)) return;
     long long cell_x, cell_y;
     if (periodic_x) {
         if (!(local_x >= 0.0 && local_x < nx))
