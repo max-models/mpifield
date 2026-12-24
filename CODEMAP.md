@@ -24,6 +24,7 @@ src/mpifield/
   splines.py             Splines (nodes/edges/faces/cells of one degree), splines(), SPLINES, CLAMPED_SPLINES
   bsplines.py            clamped 1D B-splines: knots, evaluation, quadrature, mass matrices, incidence
   evaluate.py            Field -> xarray.DataArray (evaluate_field) and the plot (plot_field)
+  line.py                LineGrid: sorted nodes with any spacing and the cell table of the *_line_1d kernels
   prescribed.py          axial_potential, electric_field_from_potential (fixed E for test particles)
   _types.py              BlockGrid, Bounds, typing aliases
   _method_checks.py      SymPy rules and convergence problems of the method cards (for the tests)
@@ -34,23 +35,24 @@ src/mpifield/
     <name>/              one folder per kernel: __init__.py, <name>_pyccel.py, <name>_numpy.py,
                          <name>_cuda.cu, and for some <name>_metal.py or <name>_c.c
     linear_cell*.{py,cuh}, quadratic_cell.{py,cuh}, spline_cell*.{py,cuh},
-    spline_edges*.{py,cuh}, whitney_cell*.{py,cuh}, spline_forms.py
+    spline_edges*.{py,cuh}, whitney_cell*.{py,cuh}, line_cell*.{py,cuh}, spline_forms.py
                          shared per-axis cell/weight arithmetic: *_pyccel.py inlined into the
                          Pyccel kernels, *.cuh included by the CUDA ones, *.py used by the NumPy ones
     _metal_grid.py       Metal (MLX) helpers: float32 cell header, scatter with float atomics
   tests/unit/            Field, weightings, edges, splines, clamped, density, evaluate, method cards
   tests/kernels/         catalog/Pyccel builds, CUDA emulated on the CPU, Metal, threaded and C scatters
   tests/parallel/        test_field_mpi.py: results independent of the number of ranks
-examples/                01-15 example scripts (rendered as docs pages), mpi/deposit_on_ranks.py
+examples/                01-16 example scripts (rendered as docs pages), mpi/deposit_on_ranks.py
 tutorials/               notebooks: getting_started, gather_and_scatter, mpi_and_halos, kernels
 docs/                    Astro/Starlight site; tools/examples.py renders examples/; hero.py; live demo
 scripts/check_pypi_dependencies.py   CI check that main pulls max-models deps from PyPI
 ```
 
-Kernel folders (36 in the catalog, plus 2 host-only): `gather_/scatter_` x `linear_`,
+Kernel folders (40 in the catalog, plus 2 host-only): `gather_/scatter_` x `linear_`,
 `quadratic_`, `spline_` x `1d/2d/3d`; `gather_edges_{1,2,3}d`, `deposit_paths_{1,2,3}d`
 (Whitney); `gather_edges_spline_*`, `deposit_paths_spline_*` (degree 1-3 edges);
-`gather_forms_spline_*`, `scatter_forms_spline_*` (faces and cells); and the host-only
+`gather_forms_spline_*`, `scatter_forms_spline_*` (faces and cells); `*_line_1d` (node and
+edge kernels on a line of sorted nodes, their last arguments a `LineGrid.geometry`); and the host-only
 `scatter_rows_2d`, `scatter_rows_3d` (C, Pyccel, NumPy; not in the catalog).
 
 ## Main objects
@@ -64,6 +66,7 @@ Kernel folders (36 in the catalog, plus 2 host-only): `gather_/scatter_` x `line
 | `WHITNEY`, `QUADRATIC_EDGES`, `CUBIC_EDGES` | `edges.py` | Edge weightings of degree 1/2/3, each conserving the charge of the node weighting of the same degree | |
 | `Splines`, `splines(p, clamped=False)` | `splines.py` | One degree's de Rham set: `nodes`, `edges`, `faces` (3D), `cells`; `halo`, `require_edges()` | `SPLINES`, `CLAMPED_SPLINES` dicts for p = 1..3 |
 | `BlockGrid`, `Bounds` | `_types.py` | The grid of one stored block as kernels see it: `geometry = (*lower, *cell_size, *num_nodes, *periodic_code)`, `index` into `local_with_halos`, `clamped` | `BlockGrid.from_geometry` for plain arrays |
+| `LineGrid` | `line.py` | A line of sorted nodes with any spacing, bounded or periodic, for the `*_line_1d` kernels | `from_nodes`, `geometry`, `num_cells`, `num_nodes` |
 | `bsplines` | `bsplines.py` | Module of clamped 1D spline FE tools (NumPy/SciPy sparse) | `clamped_knots`, `num_functions`, `evaluate`, `quadrature`, `mass_matrix`, `incidence` |
 | `KERNELS`, `metal_kernel` | `kernels/catalog.py` | Every kernel by name; the Metal version of one | |
 | `axial_potential`, `electric_field_from_potential` | `prescribed.py` | Piecewise-linear potential table along one axis; E = -grad(phi) as a `Field` | |
@@ -135,6 +138,7 @@ Kernel folders (36 in the catalog, plus 2 host-only): `gather_/scatter_` x `line
 - Degree 0 or higher-degree splines: `kernels/spline_cell*.{py,cuh}` (degrees 0-3), `SPLINES`
   in `splines.py` (only 1-3 there).
 - Edge/Whitney and path deposit: `edges.py`, `kernels/whitney_cell*`, `kernels/spline_edges*`.
+- Lines with cells of different widths: `line.py`, `kernels/line_cell*`, `kernels/*_line_1d/`.
 - Faces and cells (2-forms, top form): `splines.py` (`_faces`, `_cells`), `kernels/spline_forms.py`,
   `kernels/{gather,scatter}_forms_spline_*`.
 - Clamped knots / FEEC spaces: `bsplines.py`, `clamped_cell` in `kernels/spline_cell*.py`,

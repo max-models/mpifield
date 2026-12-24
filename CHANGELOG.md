@@ -22,6 +22,15 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Kernels on a line of sorted nodes with any spacing, for 1D models graded towards a wall:
+  `scatter_line_1d`, `gather_line_1d`, `gather_edges_line_1d` and `deposit_paths_line_1d`
+  (Pyccel, NumPy, CUDA; float32 or float64 markers), the counterparts of the uniform
+  `scatter_linear_1d`, `gather_linear_1d`, `gather_edges_1d` and `deposit_paths_1d`.
+  `LineGrid.from_nodes(nodes, period=None)` builds the arguments they share, with a table
+  that finds the cell of a position without a search over all nodes. The path deposit
+  conserves the charge of the node deposit to round-off. Shared by other packages' kernels:
+  `kernels/line_cell_pyccel.py`, `line_cell.cuh`, `line_cell.py`.
+
 - The CUDA 2D and 3D linear deposits of float32 markers accumulate a block's grid in
   float32 shared memory when the grid fits 48 KiB (12288 float values) and add only the
   block totals to the float64 grid; larger grids keep the warp-summed float64 atomics.

@@ -32,6 +32,11 @@ yet). The quadratic and spline ones (the latter with ``degree`` after the geomet
 kernel convention; the linear 1D deposit takes one component (``(N,)`` markers, an
 ``(nx,)`` grid) and the linear 3D kernels the grid as rows ``(nx * ny * nz, ncomp)``.
 
+The kernels ``*_line_1d`` are the linear node and edge ones on a line of sorted nodes
+with any spacing: the arrays of their uniform counterparts (``scatter_linear_1d``,
+``gather_linear_1d``, ``gather_edges_1d``, ``deposit_paths_1d``), then the ``geometry`` of
+a `mpifield.LineGrid`.
+
 Marker arrays are component-major: positions ``(ndim, N)``, gather results and
 scatter values ``(ncomp, N)``. The kernels take float32 or float64 marker arrays (one
 element type for a call; the field is float64): their Pyccel and C versions compute in
@@ -88,6 +93,10 @@ KERNEL_NAMES = (
     "scatter_forms_spline_1d",
     "scatter_forms_spline_2d",
     "scatter_forms_spline_3d",
+    "gather_line_1d",
+    "scatter_line_1d",
+    "gather_edges_line_1d",
+    "deposit_paths_line_1d",
 )
 
 _PACKAGE = __name__.rpartition(".")[0]
@@ -101,8 +110,8 @@ KERNELS = xp.kernels.KernelCatalog(
 )
 
 #: The kernels with a Metal version (``<name>/<name>_metal.py``): the linear and
-#: quadratic node weightings', not yet the spline ones (``*_spline_*``) or the edge ones
-#: (``gather_edges_*``, ``deposit_paths_*``).
+#: quadratic node weightings', not yet the spline ones (``*_spline_*``), the edge ones
+#: (``gather_edges_*``, ``deposit_paths_*``) or those of a line (``*_line_1d``).
 METAL_KERNEL_NAMES = tuple(
     name
     for name in KERNEL_NAMES
@@ -114,6 +123,8 @@ METAL_KERNEL_NAMES = tuple(
             "scatter_spline",
             "gather_forms",
             "scatter_forms",
+            "gather_line_",  # with the underscore: gather_linear_* has one
+            "scatter_line_",
         )
     )
 )

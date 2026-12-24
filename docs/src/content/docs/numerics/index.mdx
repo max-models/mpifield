@@ -90,6 +90,18 @@ energy- and charge-conserving implicit PIC; patchwork composes them across refin
 
 <MethodCard name="mpifield.edges.EdgeWeighting" headingLevel={3} />
 
+## Lines graded towards a wall
+
+In 1D the cells may have any width: a **[line](/mpifield/numerics/kernels-line-cell/)** of sorted
+nodes $x_k$ (`LineGrid`) resolves a sheath with small cells at the wall and large ones elsewhere.
+The kernels `scatter_line_1d` and `gather_line_1d` use the linear weights of the cell of width
+$h_k = x_{k+1} - x_k$ that holds the marker, `gather_edges_line_1d` the field $e_k / h_k$, and
+`deposit_paths_line_1d` adds to every cell the charge times the part of the cell that the path
+passes, so $G^\top j$ is again the change of the node charge. A table of equal buckets gives the
+cell of a position at a cost that does not grow with the number of nodes.
+
+<MethodCard name="mpifield.kernels.line_cell.line_cell" headingLevel={3} />
+
 ## Over MPI ranks
 
 Each rank stores its block of the grid with halo nodes, at least as many as the weighting needs
