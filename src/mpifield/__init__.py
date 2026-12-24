@@ -12,7 +12,8 @@ deposits the current of charges moving along paths onto the edges, conserving
 node weighting and the edge weighting that matches it (`Splines`), which the codes
 take instead of pairing weightings themselves; ``splines(p, clamped=True)`` the
 same on clamped knots, the spaces of spline finite elements, whose 1D evaluation and
-mass matrices `mpifield.bsplines` provides.
+mass matrices `mpifield.bsplines` provides. `LineGrid` is a line of sorted nodes with any
+spacing for the ``*_line_1d`` kernels of `mpifield.kernels.catalog`.
 """
 
 from importlib.metadata import PackageNotFoundError, version
@@ -24,6 +25,7 @@ from mpifield._profiling import PROFILE_TAGS
 from mpifield._types import BlockGrid, Bounds
 from mpifield.edges import CUBIC_EDGES, QUADRATIC_EDGES, WHITNEY, EdgeWeighting
 from mpifield.field import Field
+from mpifield.line import LineGrid
 from mpifield.prescribed import axial_potential, electric_field_from_potential
 from mpifield.splines import CLAMPED_SPLINES, SPLINES, Splines, splines
 from mpifield.weighting import CUBIC, LINEAR, QUADRATIC, Weighting
@@ -49,6 +51,7 @@ __all__ = [
     "Bounds",
     "EdgeWeighting",
     "Field",
+    "LineGrid",
     "Splines",
     "Weighting",
     "__version__",
