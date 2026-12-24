@@ -111,6 +111,18 @@ def _check_clamps(weighting: Any, grid: BlockGrid) -> None:
         )
 
 
+def _no_positions(positions: Array, result: Array) -> bool:
+    """Whether a gather has no markers, as on a rank without any (Pyccel refuses empty arrays).
+
+    Raises if ``result`` has room for markers then: it would keep its old values.
+    """
+    if positions.shape[-1] > 0:
+        return False
+    if result.shape[-1] > 0:
+        raise ValueError(f"0 positions for a result of shape {result.shape}")
+    return True
+
+
 def _scatter_linear_1d(
     positions: Array,
     values: Array,
@@ -506,7 +518,7 @@ class Weighting:
         ``result`` is ``(ncomp, N)`` and may be on either side of ``field``; the
         kernel runs on the side of ``field``. Float32 ``positions`` and ``result`` go to
         the built-in kernels as they are, without float64 copies; the others get float64
-        copies. ``field`` is float64.
+        copies. ``field`` is float64. Without markers (``N = 0``) no kernel runs.
         """
         _check_clamps(self, grid)
         kernel = self.gather_kernel(len(grid.periodic))
@@ -514,6 +526,8 @@ class Weighting:
         positions = xp.kernels.as_kernel_array(
             positions, like=field, dtype=dtype, strided=True
         )
+        if _no_positions(positions, result):
+            return
         grid_values = xp.kernels.as_kernel_array(field, like=field, dtype=float)
         with xp.kernels.kernel_output(
             result, like=field, dtype=dtype, strided=True
