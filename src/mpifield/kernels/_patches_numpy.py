@@ -182,3 +182,86 @@ def scatter_patches(
             else:
                 weight = weight * (1.0 - fraction[axis])
         field += np.bincount(where, weights=weight, minlength=field.size)
+
+
+def gather_patches(
+    ndim: int,
+    points: np.ndarray,
+    origin: np.ndarray,
+    spacing: np.ndarray,
+    cells: np.ndarray,
+    periodic: np.ndarray,
+    map_shift: int,
+    patch_map: np.ndarray,
+    patch_base: np.ndarray,
+    patch_strides: np.ndarray,
+    patch_shift: np.ndarray,
+    patch_inv_span: np.ndarray,
+    field: np.ndarray,
+    result: np.ndarray,
+    status: np.ndarray,
+) -> None:
+    """Gather the first ``result.size`` markers of ``points`` from the flat ``field``."""
+    result[...] = 0.0
+    count = int(np.asarray(result).size)
+    if not count:
+        return
+    origin = np.asarray(origin, dtype=float)
+    spacing = np.asarray(spacing, dtype=float)
+    cells = np.asarray(cells, dtype=np.int64)
+    periodic = np.asarray(periodic, dtype=np.int64)
+    map_cells = _map_cells(cells, map_shift)
+    patch_map = np.asarray(patch_map, dtype=np.int64).reshape(-1)
+    patch_base = np.asarray(patch_base, dtype=np.int64)
+    patch_strides = np.asarray(patch_strides, dtype=np.int64)
+    patch_shift = np.asarray(patch_shift, dtype=np.int64)
+    patch_inv_span = np.asarray(patch_inv_span, dtype=float)
+    points = np.asarray(points, dtype=float)[:, :count]
+    position = (points - origin[:, None]) / spacing[:, None]
+    valid = ((position > -1.0e300) & (position < 1.0e300)).all(axis=0)
+    cell, local = [], []
+    for axis in range(ndim):
+        safe = np.where(valid, position[axis], 0.0)
+        if periodic[axis]:
+            wrapped = safe - cells[axis] * np.floor(safe / cells[axis])
+            index = np.clip(np.floor(wrapped).astype(np.int64), 0, cells[axis] - 1)
+        else:
+            valid &= (safe >= 0.0) & (safe <= cells[axis])
+            wrapped = safe
+            index = np.clip(np.floor(safe).astype(np.int64), 0, cells[axis] - 1)
+        cell.append(index)
+        local.append(wrapped)
+    leaf = patch_map[_map_index(cell, map_cells, map_shift)]
+    wrong = valid & (leaf == -2)
+    if wrong.any():
+        status[0] = 1
+        valid &= ~wrong
+    leaf = np.where(valid, leaf, 0)
+    cells_across_walls(
+        leaf, cell, local, patch_map, origin, spacing, cells, periodic, map_shift
+    )
+    valid &= leaf >= 0
+    if not valid.any():
+        return
+    patch = leaf[valid]
+    shift = patch_shift[patch]
+    node = [cell[axis][valid] >> shift for axis in range(ndim)]
+    lower = [values_ << shift for values_ in node]
+    inverse = patch_inv_span[patch]
+    fraction = [(local[axis][valid] - lower[axis]) * inverse for axis in range(ndim)]
+    strides = patch_strides[patch]
+    base = patch_base[patch].copy()
+    for axis in range(ndim):
+        base = base + node[axis] * strides[:, axis]
+    total = np.zeros(base.size)
+    for corner in range(2**ndim):
+        where = base.copy()
+        weight = np.ones(base.size)
+        for axis in range(ndim):
+            if (corner >> axis) & 1:
+                where = where + strides[:, axis]
+                weight = weight * fraction[axis]
+            else:
+                weight = weight * (1.0 - fraction[axis])
+        total += weight * field[where]
+    result[valid] = total

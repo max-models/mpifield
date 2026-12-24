@@ -1,10 +1,12 @@
-"""Fused linear deposit across patches
+"""Fused linear deposit and gather across patches
 
 The ``scatter_patches_1d``, ``scatter_patches_2d`` and ``scatter_patches_3d`` kernels
 deposit the linear (cloud-in-cell) weights of markers into the flat node arrays of many
-patches at once. A finest-lattice map gives the local patch of every cell, and each patch
+patches at once; ``gather_patches_*`` is their transpose, reading the same flat fields at
+the markers. A finest-lattice map gives the local patch of every cell, and each patch
 stores its node block end to end with its halo. This 2D example has two patches with a gap
-between them and shows that the deposited charge is exact to round-off.
+between them and shows that the deposited charge is exact and deposit and gather are adjoint
+to round-off.
 """
 
 import numpy as np
@@ -61,3 +63,25 @@ print(
     f"markers: {count}, deposited charge: {field.sum():.12f}, expected: {values.sum():.12f}"
 )
 print(f"difference: {abs(field.sum() - values.sum()):.3e}, status: {status[0]}")
+
+gathered = np.zeros(count)
+KERNELS["gather_patches_2d"](
+    points,
+    origin,
+    spacing,
+    cells,
+    np.zeros(2, dtype=np.int64),
+    0,
+    patch_map.reshape(-1),
+    patch_base,
+    patch_strides,
+    patch_shift,
+    patch_inv_span,
+    field,
+    gathered,
+    status,
+)
+left = float(np.dot(values, gathered))
+right = float(np.dot(field, field))
+print(f"q . gather(field): {left:.12f}, field . field: {right:.12f}")
+print(f"adjoint difference: {abs(left - right):.3e}")
