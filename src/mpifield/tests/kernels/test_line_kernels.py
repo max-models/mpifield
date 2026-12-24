@@ -316,6 +316,16 @@ def test_a_periodic_line_wraps(name, version):
 
 
 @pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("name", list(LINES))
+def test_the_seam_belongs_to_the_first_cell(name, version):
+    line = _line(name, True)
+    width = np.diff(line.points)
+    numbers = width * (1.0 + np.arange(line.num_cells))
+    field = _gather_edges(version, line.points[[-1, 0]], numbers, line)
+    np.testing.assert_allclose(field, 1.0, rtol=1e-14)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize("periodic", [False, True])
 def test_non_finite_positions(version, periodic):
     line = _line("alternating 8", periodic)
@@ -345,6 +355,13 @@ def test_a_non_finite_value_reaches_only_its_nodes(version, bad):
     np.testing.assert_array_equal(np.isfinite(deposit), [True, False, False, True])
     current = _paths(version, x, y, np.array([bad]), line)
     np.testing.assert_array_equal(np.isfinite(current), [True, False, True, True])
+    # over the seam, in both directions: the cells on the way only
+    before, after = np.array([7.0]), np.array([8.5])
+    for a, b in ((before, after), (after, before)):
+        current = _paths(version, a, b, np.array([bad]), line)
+        np.testing.assert_array_equal(np.isfinite(current), [False, True, True, False])
+    # a path of zero length deposits nothing, whatever its charge
+    assert (_paths(version, x, x, np.array([bad]), line) == 0.0).all()
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
@@ -480,8 +497,9 @@ for n in (19999, 20000, 50001):
         line = LineGrid.from_nodes(nodes, period=period)
         x, end = rng.uniform(-50.0, nodes[-1] + 50.0, (2, 1, n))
         q = rng.normal(size=n)
-        whole, parts = np.zeros((2, line.num_nodes))
-        current, pieces = np.zeros((2, line.num_nodes, 1))
+        # added to what the arrays hold
+        whole, parts = np.full((2, line.num_nodes), 50.0)
+        current, pieces = np.full((2, line.num_nodes, 1), 50.0)
         scatter = KERNELS["scatter_line_1d"].host_kernel.kernel.get("pyccel")
         paths = KERNELS["deposit_paths_line_1d"].host_kernel.kernel.get("pyccel")
         scatter(x[0], q, whole, *line.geometry)
@@ -529,6 +547,15 @@ def test_the_table_has_a_cap():
     assert np.diff(fine.buckets).max() <= 1
 
 
+def test_the_table_reaches_a_last_cell_at_round_off():
+    """The left end of a last cell one float wide can round to the end of the table."""
+    for length in np.random.default_rng(17).uniform(0.1, 10.0, 200):
+        nodes = np.array([0.0, 0.3 * length, np.nextafter(length, 0.0), length])
+        line = LineGrid.from_nodes(nodes)
+        assert (line.buckets[0], line.buckets[-1]) == (0, line.num_cells - 1)
+        assert (np.diff(line.buckets) >= 0).all()
+
+
 @pytest.mark.parametrize(
     ("nodes", "period", "message"),
     [
@@ -561,6 +588,8 @@ def test_bad_lines_are_refused(nodes, period, message):
 @pytest.mark.parametrize("periodic", [False, True])
 def test_the_kernels_on_a_gpu(dtype, periodic):
     cupy = pytest.importorskip("cupy")
+    if "fake" in cupy.__version__:
+        pytest.skip("cunumpy's fake CuPy cannot compile CUDA kernels")
     try:
         cupy.cuda.runtime.getDeviceCount()
     except cupy.cuda.runtime.CUDARuntimeError:
