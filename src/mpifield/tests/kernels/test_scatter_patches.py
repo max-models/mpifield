@@ -130,32 +130,6 @@ def _run(name: str, version: str, args: tuple):
     host.get(version)(*args)
 
 
-@pytest.mark.parametrize("ndim", [1, 2, 3])
-@pytest.mark.parametrize("periodic", [(), (True,)])
-def test_every_version_agrees_and_keeps_the_charge(ndim, periodic):
-    name = f"scatter_patches_{ndim}d"
-    case = _case(ndim, periodic)
-    points, values = _markers(case)
-    expected = None
-    for version in VERSIONS:
-        args = _args(case, points, values)
-        _run(name, version, args)
-        if expected is None:
-            expected = args
-            continue
-        np.testing.assert_allclose(args[12], expected[12], rtol=1e-13, atol=1e-13)
-        assert np.array_equal(args[13], expected[13])
-    # the charge is kept (points in gaps deposit nothing, the -2 cells do not)
-    total = sum(
-        values[i]
-        for i in range(values.size)
-        if _deposited(case, points[:, i], values[i])
-    )
-    # the single marker on the other rank sets status
-    assert args[13][0] == 1
-    assert np.sum(args[12]) == pytest.approx(total, rel=1e-10, abs=1e-10)
-
-
 def _deposited(case: dict, point: np.ndarray, value: float) -> bool:
     """Whether the reference NumPy kernel deposits this marker (nonzero weight)."""
     if value == 0.0 or not np.isfinite(point).all():
@@ -197,6 +171,32 @@ def _deposited(case: dict, point: np.ndarray, value: float) -> bool:
                 if q >= 0:
                     return True
     return False
+
+
+@pytest.mark.parametrize("ndim", [1, 2, 3])
+@pytest.mark.parametrize("periodic", [(), (True,)])
+def test_every_version_agrees_and_keeps_the_charge(ndim, periodic):
+    name = f"scatter_patches_{ndim}d"
+    case = _case(ndim, periodic)
+    points, values = _markers(case)
+    expected = None
+    for version in VERSIONS:
+        args = _args(case, points, values)
+        _run(name, version, args)
+        if expected is None:
+            expected = args
+            continue
+        np.testing.assert_allclose(args[12], expected[12], rtol=1e-13, atol=1e-13)
+        assert np.array_equal(args[13], expected[13])
+    # the charge is kept (points in gaps deposit nothing, the -2 cells do not)
+    total = sum(
+        values[i]
+        for i in range(values.size)
+        if _deposited(case, points[:, i], values[i])
+    )
+    # the single marker on the other rank sets status
+    assert args[13][0] == 1
+    assert np.sum(args[12]) == pytest.approx(total, rel=1e-10, abs=1e-10)
 
 
 @pytest.mark.parametrize("ndim", [1, 2, 3])
