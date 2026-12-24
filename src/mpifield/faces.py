@@ -34,7 +34,7 @@ __all__ = ["FaceField", "VectorPotential"]
 VectorPotential = Callable[[Array], Array]
 
 #: How far the field may differ between the two sides of a periodic seam, relative to
-#: ``max|A| / h``: the round-off of a potential evaluated one period further.
+#: ``max|A| (1 / h_b + 1 / h_c)`` of a face: the round-off of a potential evaluated one period further.
 _SEAM = 1e-12
 
 
@@ -68,11 +68,12 @@ def _edge_means(
     points: Sequence[Array],
     direction: int,
     quadrature_points: int,
-) -> Array:
-    """The mean of A_``direction`` over every edge along ``direction``.
+) -> tuple[Array, float]:
+    """The mean of A_``direction`` over every edge along ``direction``, and max|A|.
 
     ``points`` are the cell boundaries of every axis. On a 2D grid the edges along the
-    third axis are the nodes, where A does not change along them.
+    third axis are the nodes, where A does not change along them. The largest absolute
+    value is that of all components at the points of the quadrature: the means may cancel.
     """
     lib = xp.get_array_module(points[0])
     if direction < len(points):
@@ -82,6 +83,7 @@ def _edge_means(
     else:
         fractions, weights, start, widths = [0.0], [1.0], None, None
     mean: Any = 0.0
+    largest = 0.0
     for fraction, weight in zip(fractions, weights, strict=True):
         places = list(points)
         if start is not None:
@@ -94,10 +96,13 @@ def _edge_means(
                 f"the vector potential at points {positions.shape} is an array "
                 f"{(3, positions.shape[1])}, got {potential.shape}"
             )
+        if not bool(lib.isfinite(potential).all()):
+            raise ValueError(
+                "the vector potential is not finite on every edge of the grid"
+            )
+        largest = max(largest, float(lib.abs(potential).max()))
         mean = mean + float(weight) * potential[direction].reshape(grid[0].shape)
-    if not bool(lib.isfinite(mean).all()):
-        raise ValueError("the vector potential is not finite on every edge of the grid")
-    return mean
+    return mean, largest
 
 
 def _without_the_seam(normal: Array, axis: int, scale: Array) -> Array:
@@ -190,11 +195,14 @@ class FaceField:
         points = [line.points for line in lines]
         lib = xp.get_array_module(points[0])
         widths = [_along(lib.diff(p), axis, ndim) for axis, p in enumerate(points)]
-        potential = [
-            _edge_means(vector_potential, points, direction, quadrature_points)
-            for direction in range(3)
-        ]
-        largest = [lib.abs(mean).max() for mean in potential]
+        potential, maxima = zip(
+            *(
+                _edge_means(vector_potential, points, direction, quadrature_points)
+                for direction in range(3)
+            ),
+            strict=True,
+        )
+        largest = max(maxima)
         values = lib.zeros((*(line.num_nodes for line in lines), 3))
         for normal in range(3):
             b, c = (normal + 1) % 3, (normal + 2) % 3
@@ -204,7 +212,7 @@ class FaceField:
                 if along < ndim:  # nothing changes along the third axis of a 2D grid
                     change = lib.diff(potential[edges], axis=along) / widths[along]
                     field = field + sign * change
-                    scale = scale + largest[edges] / widths[along]
+                    scale = scale + largest / widths[along]
             if normal < ndim and lines[normal].periodic:
                 field = _without_the_seam(field, normal, scale)
             values[(*(slice(n) for n in field.shape), normal)] = field

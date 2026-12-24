@@ -114,8 +114,9 @@ depends on the third coordinate.
 
 The round-off of the divergence is that of $\max|\mathbf A| / h^2$, so a large constant in
 $\mathbf A$ costs digits. Faces cut obliquely by the side of a magnet, where the derivative of
-$\mathbf A$ jumps, keep an error that smaller cells do not reduce: for a cylinder magnet 0.6 % of its
-polarization with 4 quadrature points per edge and 0.13 % with 8 (`quadrature_points`).
+$\mathbf A$ jumps, keep an error that smaller cells do not reduce: for a cylinder magnet up to
+about 1 % of its polarization with 4 quadrature points per edge and 0.3 % with 8 (`quadrature_points`),
+depending on where its side crosses the edges.
 
 <MethodCard name="mpifield.faces.FaceField" headingLevel={3} />
 

@@ -188,18 +188,24 @@ def test_a_table_interpolated_from_the_nodes_has_a_divergence():
     s = np.linspace(0.0, 1.0, 17)
 
     def angles(points):
-        x, y, z = 2 * np.pi * points
-        return x + y, y + z, z + x
+        x, y, z = np.pi * points
+        return y + 2 * z, z + 2 * x, x + 2 * y
 
     def potential(points):
-        return np.stack([np.sin(angle) for angle in angles(points)]) / (2 * np.pi)
+        return np.stack([np.sin(angle) for angle in angles(points)]) / np.pi
 
     def curl(points):
-        xy, yz, zx = (np.cos(angle) for angle in angles(points))
-        return np.stack([zx - yz, -zx, -xy])
+        a, b, c = (np.cos(angle) for angle in angles(points))
+        return np.stack([2 * c - b, 2 * a - c, 2 * b - a])
 
     nodes = np.stack([c.ravel() for c in np.meshgrid(s, s, s, indexing="ij")])
-    np.testing.assert_allclose(curl(nodes)[0].max(), 2.0, rtol=0.05)
+    # the curl is that of the potential, by central differences
+    step = 1e-5 * np.eye(3)[:, :, None]
+    slope = [(potential(nodes + d) - potential(nodes - d)) / 2e-5 for d in step]
+    for i, j, k in [(0, 1, 2), (1, 2, 0), (2, 0, 1)]:
+        np.testing.assert_allclose(
+            curl(nodes)[i], slope[j][k] - slope[k][j], rtol=0, atol=1e-8
+        )
     table = np.moveaxis(curl(nodes).reshape(3, 17, 17, 17), 0, -1)
     # the net flux of the trilinear field: the mean of the corners on every face
     faces = np.zeros_like(table)
@@ -243,6 +249,79 @@ def test_a_periodic_axis_is_the_bounded_grid_with_its_seam_closed(ndim, periods)
     kept = tuple(slice(p.size) for p in axes)
     np.testing.assert_allclose(field.values, bounded.values[kept], rtol=0, atol=1e-13)
     assert np.abs(field.divergence()).max() < round_off(closed, 3.0)
+
+
+@pytest.mark.parametrize("quadrature_points", [1, 4, 8])
+@pytest.mark.parametrize("ndim", [2, 3])
+def test_a_periodic_field_whose_edge_integrals_cancel(ndim, quadrature_points):
+    """One cell across a whole wave: the integrals are round-off, A is not."""
+
+    def potential(points):
+        x, y = 2 * np.pi * points[:2]
+        zero = 0.0 * x
+        height = 1 + points[2] if ndim == 3 else 1.0
+        return np.stack([zero, np.sin(y) * np.cos(x + 0.7) * height, zero])
+
+    for start in np.linspace(0.0, 0.9, 10):
+        axes = [np.linspace(0.0, 0.9, 10) + start, [start], np.linspace(0.0, 1.0, 4)]
+        field = FaceField.from_vector_potential(
+            potential, axes[:ndim], (1.0, 1.0, None)[:ndim], quadrature_points
+        )
+        assert np.isfinite(field.values).all()
+
+
+def test_a_periodic_field_with_one_component_at_round_off():
+    """B_x is the slope of an A_z of round-off, next to A_x and A_y of order one."""
+
+    def potential(points):
+        x, y = 2 * np.pi * points
+        noise = 1e-16 * np.sin(1e3 * (points[0] + 3 * points[1]))
+        return np.stack([np.cos(y), np.sin(x), noise])
+
+    axes = (np.linspace(0.0, 0.9, 10), np.linspace(0.0, 1.0, 9))
+    field = FaceField.from_vector_potential(potential, axes, (1.0, None))
+    assert np.abs(field.values[..., 0]).max() < 1e-14
+
+
+@pytest.mark.parametrize("place", ["everywhere", "nodes", "first point of a cell"])
+@pytest.mark.parametrize("ndim", [2, 3])
+def test_how_far_the_two_sides_of_a_seam_may_differ(ndim, place):
+    """1e-12 of max|A| (1 / h_b + 1 / h_c), with max|A| over all components and points.
+
+    The largest A is an A_x, which B_x does not contain, at every point, only on the
+    nodes of x (never on an edge along x) or only at the first point of the quadrature.
+    """
+    axes = [np.linspace(0.0, 0.75, 4), np.linspace(0.0, 1.0, 5), np.linspace(0, 2, 5)]
+    allowed = 1e-12 * 3.0 * (4.0 if ndim == 2 else 4.0 + 2.0)
+
+    def field_with(jump):  # B_x is larger by ``jump`` on the far side of the seam
+        def potential(points):
+            values = np.zeros((3, points.shape[1]))
+            within = points[0] / 0.25 % 1.0
+            largest = {"everywhere": within >= 0.0, "nodes": within == 0.0}
+            first = (within > 0.0) & (within < 0.2)
+            values[0] = 3.0 * largest.get(place, first)
+            values[2] = jump * points[1] * (points[0] >= 1.0)
+            return values
+
+        periods = (1.0, None, None)[:ndim]
+        return FaceField.from_vector_potential(potential, axes[:ndim], periods)
+
+    field_with(0.95 * allowed)
+    with pytest.raises(ValueError, match="not periodic along axis 0"):
+        field_with(1.05 * allowed)
+
+
+def test_a_uniform_field_in_a_periodic_box():
+    def potential(points):
+        x, y, z = points
+        return np.stack([0.5 * z, 0.3 * x, 0.2 * y])
+
+    axes = [np.linspace(0.0, 0.9, 10), np.linspace(0.0, 1.5, 6), [0.0, 0.2]]
+    field = FaceField.from_vector_potential(potential, axes, (1.0, 1.8, 0.7))
+    np.testing.assert_allclose(field.values[..., 0], 0.2, rtol=1e-12)
+    np.testing.assert_allclose(field.values[..., 1], 0.5, rtol=1e-12)
+    np.testing.assert_allclose(field.values[..., 2], 0.3, rtol=1e-12)
 
 
 @pytest.mark.parametrize("offset", [0.0, 5.0])
@@ -373,6 +452,9 @@ def test_a_is_called_once_per_direction_and_quadrature_point():
     FaceField.from_vector_potential(potential, grid(2, True), quadrature_points=2)
     edges = [(x - 1) * y] * 2 + [x * (y - 1)] * 2 + [x * y]
     assert calls == [(2, n) for n in edges]
+    calls.clear()
+    FaceField.from_vector_potential(potential, grid(2, True))  # four points
+    assert len(calls) == 4 + 4 + 1
 
 
 def test_cupy_nodes_give_cupy_arrays():
@@ -449,9 +531,10 @@ def test_a_potential_of_another_shape_is_refused():
 @pytest.mark.parametrize("component", [0, 1, 2])
 @pytest.mark.parametrize("bad", [np.nan, np.inf])
 def test_a_potential_that_is_not_finite_is_refused(component, bad):
-    def potential(points):
+    def potential(points):  # also where that component is not integrated
         values = np.zeros((3, points.shape[1]))
-        values[component, -1] = bad
+        if points[(component + 1) % 3, 0] not in grid(3, True)[(component + 1) % 3]:
+            values[component, -1] = bad
         return values
 
     with pytest.raises(ValueError, match="not finite"):
