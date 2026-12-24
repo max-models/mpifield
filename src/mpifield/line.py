@@ -13,9 +13,9 @@ towards a wall::
     line = LineGrid.from_nodes(nodes)
     scatter_line_1d(positions, values, density, *line.geometry)
 
-The table splits the line into equal buckets, at most as wide as the smallest cell (up
-to `MAX_BUCKETS_PER_CELL` buckets per cell), and holds for every bucket the first and
-the last cell with a point in it: mostly one or two, else a binary search between them.
+The table splits the line into equal buckets, `BUCKETS_PER_CELL` times as many as cells,
+and holds for every bucket the first and the last cell with a point in it: mostly one
+cell, else a binary search between them.
 """
 
 from __future__ import annotations
@@ -27,11 +27,13 @@ import numpy as np
 
 from mpifield._types import Array
 
-__all__ = ["MAX_BUCKETS_PER_CELL", "LineGrid"]
+__all__ = ["BUCKETS_PER_CELL", "LineGrid"]
 
-#: The cap on the table's size: a line with cells much smaller than the mean one has
-#: buckets with many cells instead of a huge table.
-MAX_BUCKETS_PER_CELL = 16
+#: The size of the table. Most buckets then lie in one cell, whatever the spacing: with
+#: about one bucket per cell but not in step with the nodes, the search of the kernels
+#: branches at random, three times slower. Cells much smaller than the mean one share a
+#: bucket instead of asking for a huge table.
+BUCKETS_PER_CELL = 16
 
 
 class LineGrid(NamedTuple):
@@ -67,24 +69,24 @@ class LineGrid(NamedTuple):
         fewest = 2 if period is None else 1
         if points.size < fewest:
             raise ValueError(f"a line needs at least {fewest} nodes, got {points.size}")
-        if period is not None:
-            points = np.append(points, points[0] + float(period))
-            if not (np.isfinite(period) and points[-1] > points[-2]):
-                raise ValueError(
-                    f"the period must be finite and larger than the length of the nodes "
-                    f"{points[-2] - points[0]}, got {period}"
-                )
-        with np.errstate(over="ignore", invalid="ignore"):
+        if not np.isfinite(points).all():
+            raise ValueError("the nodes of a line must be finite")
+        with np.errstate(over="ignore"):
+            if period is not None:
+                points = np.append(points, points[0] + float(period))
+                if not (np.isfinite(points[-1]) and points[-1] > points[-2]):
+                    raise ValueError(
+                        f"the period must be finite and larger than the length of the "
+                        f"nodes {points[-2] - points[0]}, got {period}"
+                    )
             widths = np.diff(points)
             length = points[-1] - points[0]
-        if not (np.isfinite(points).all() and np.isfinite(length)):
-            raise ValueError("the nodes of a line must be finite")
+        if not np.isfinite(length):
+            raise ValueError("the length of a line must be finite")
         if not (widths > 0.0).all():
             raise ValueError("the nodes of a line must be strictly increasing")
-        cells = widths.size
+        num_buckets = BUCKETS_PER_CELL * widths.size
         with np.errstate(over="ignore"):
-            finest = np.ceil(length / widths.min())
-            num_buckets = int(min(finest, MAX_BUCKETS_PER_CELL * cells))
             inverse = float(num_buckets / length)
         if not np.isfinite(inverse):
             raise ValueError(f"a line of length {length} is too short")

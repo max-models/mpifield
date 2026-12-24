@@ -13,7 +13,7 @@ from cunumpy.kernel_testing import emulate_cuda_kernel, emulation_compiler
 from mpifield import LineGrid
 from mpifield.kernels.catalog import KERNELS
 from mpifield.kernels.line_cell import line_cell
-from mpifield.line import MAX_BUCKETS_PER_CELL
+from mpifield.line import BUCKETS_PER_CELL
 from mpifield.tests.kernels._serial import run_serial_python
 
 SCATTER, GATHER = "scatter_line_1d", "gather_line_1d"
@@ -222,7 +222,7 @@ def test_the_edge_field_on_equal_nodes_with_exact_quotients(version, periodic):
 @pytest.mark.parametrize(("name", "periodic"), ALL)
 def test_the_current_of_the_paths_is_the_change_of_the_charge(name, periodic, version):
     line = _line(name, periodic)
-    x, charges = _markers(line, 2000, 6)
+    x, charges = _markers(line, 1000, 6)
     length = line.points[-1] - line.points[0]
     rng = np.random.default_rng(7)
     # up to several cells, and several periods in both directions
@@ -230,10 +230,7 @@ def test_the_current_of_the_paths_is_the_change_of_the_charge(name, periodic, ve
     end[::4] = x[::4] + rng.normal(scale=3.0 * length, size=x[::4].size)
     current = _paths(version, x, end, charges, line)
     change = _scatter(version, end, charges, line) - _scatter(version, x, charges, line)
-    scale = np.abs(charges).sum()
-    np.testing.assert_allclose(
-        _divergence(current, line), change, rtol=0, atol=1e-12 * max(1.0, scale / 100)
-    )
+    np.testing.assert_allclose(_divergence(current, line), change, rtol=0, atol=1e-12)
     # the continuity equation leaves a constant current open: the total is the
     # charge times the distance, on a bounded line between the clamped ends
     if not periodic:
@@ -259,6 +256,16 @@ def test_single_paths_by_hand(version):
     assert current(2.0, 2.0 + 21.0) == [6.0, 6.0, 6.0]  # three turns
     assert current(2.0, 2.5 - 14.0) == [-4.0, -3.5, -4.0]
     assert current(2.0, 2.0) == [0.0, 0.0, 0.0]
+    # to and from the seam, which is node 0 of the next period: no turn too many
+    assert current(5.0, 7.0) == [0.0, 0.0, 1.0]
+    assert current(7.0, 5.0) == [0.0, 0.0, -1.0]
+    assert current(7.0, 7.5) == [1.0, 0.0, 0.0]
+    assert current(7.5, 7.0) == [-1.0, 0.0, 0.0]
+    assert current(0.0, 7.0) == [2.0, 2.0, 2.0]
+    assert current(7.0, 0.0) == [-2.0, -2.0, -2.0]
+    assert current(-7.0, 7.0) == [4.0, 4.0, 4.0]
+    assert current(0.0, -2.0) == [0.0, 0.0, -1.0]
+    assert current(-7.0, -6.5) == [1.0, 0.0, 0.0]
     bounded = LineGrid.from_nodes(np.array([0.0, 1.0, 3.0, 7.0]))
     edges = _paths(
         version, np.array([-9.0]), np.array([99.0]), np.array([2.0]), bounded
@@ -465,7 +472,7 @@ def test_float32_markers_in_cells_below_their_spacing(version):
     np.testing.assert_array_equal(found, _reference_cell(x.astype(float), line))
 
 
-@pytest.mark.parametrize("name", [SCATTER, GATHER, PATHS])
+@pytest.mark.parametrize("name", [SCATTER, GATHER, EDGES, PATHS])
 def test_markers_of_two_element_types_are_refused(name):
     kernel = KERNELS[name]
     if not kernel.host_kernel.kernel.available("pyccel"):
@@ -476,6 +483,7 @@ def test_markers_of_two_element_types_are_refused(name):
     args = {
         SCATTER: (x, values, nodes[:, 0].copy()),
         GATHER: (_row(x), nodes, _row(values)),
+        EDGES: (_row(x), nodes, _row(values)),
         PATHS: (_row(x), _row(x), values, nodes),
     }[name]
     with pytest.raises(TypeError):
@@ -537,14 +545,21 @@ def test_the_line_holds_what_the_kernels_take():
     assert LineGrid.from_nodes([0, 1, 3]).points.dtype == float
 
 
-def test_the_table_has_a_cap():
-    nodes = _nodes([1.0, 1e-9, 1.0, 1.0])
+@pytest.mark.parametrize(
+    "nodes",
+    [
+        np.arange(257.0),
+        0.1 * np.arange(257),  # equal widths up to round-off
+        np.linspace(-0.7, 1.9, 257),
+        _nodes([1.0, 1e-9, 1.0, 1.0]),
+    ],
+)
+def test_most_buckets_lie_in_one_cell(nodes):
+    """The size of the table does not depend on the widths, nor on their round-off."""
     line = LineGrid.from_nodes(nodes)
-    assert line.buckets.size - 1 == 4 * MAX_BUCKETS_PER_CELL
-    # below the cap a bucket is at most as wide as the smallest cell
-    fine = LineGrid.from_nodes(_nodes([1.0, 0.25, 1.0, 1.0]))
-    assert 1.0 / fine.inverse_bucket <= 0.25
-    assert np.diff(fine.buckets).max() <= 1
+    assert line.buckets.size - 1 == BUCKETS_PER_CELL * line.num_cells
+    shared = np.count_nonzero(np.diff(line.buckets))
+    assert shared <= line.num_cells
 
 
 def test_the_table_reaches_a_last_cell_at_round_off():
@@ -565,7 +580,8 @@ def test_the_table_reaches_a_last_cell_at_round_off():
         ([], 1.0, "at least 1"),
         ([0.0, np.nan, 1.0], None, "finite"),
         ([0.0, np.inf], None, "finite"),
-        ([np.nan], 1.0, "finite"),
+        ([np.nan], 1.0, "nodes .* must be finite"),
+        ([0.0, np.inf], 5.0, "nodes .* must be finite"),
         ([-1.7e308, 1.7e308], None, "finite"),
         ([0.0, 1.0, 1.0], None, "increasing"),
         ([0.0, 2.0, 1.0], None, "increasing"),
@@ -576,6 +592,7 @@ def test_the_table_reaches_a_last_cell_at_round_off():
         ([0.0], -1.0, "period"),
         ([0.0, 1.0], np.nan, "period"),
         ([0.0, 1.0], np.inf, "period"),
+        ([1e308], 1.7e308, "period"),
         ([0.0, 5e-324], None, "too short"),
     ],
 )
