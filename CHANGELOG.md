@@ -22,6 +22,12 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `FaceField.from_vector_potential`: a magnetic field on the faces of a 2D or 3D grid,
+  uniform or graded, bounded or periodic, from the line integrals of its vector potential
+  along the edges. Its discrete divergence is zero to round-off, which that of a field
+  tabulated on the nodes and interpolated is not. The values have the layout of the faces
+  of `Splines`.
+
 - Kernels on a line of sorted nodes with any spacing, for 1D models graded towards a wall:
   `scatter_line_1d`, `gather_line_1d`, `gather_edges_line_1d` and `deposit_paths_line_1d`
   (Pyccel, NumPy, CUDA; float32 or float64 markers), the counterparts of the uniform

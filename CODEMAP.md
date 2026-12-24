@@ -25,6 +25,7 @@ src/mpifield/
   bsplines.py            clamped 1D B-splines: knots, evaluation, quadrature, mass matrices, incidence
   evaluate.py            Field -> xarray.DataArray (evaluate_field) and the plot (plot_field)
   line.py                LineGrid: sorted nodes with any spacing and the cell table of the *_line_1d kernels
+  faces.py               FaceField: B on the faces of a uniform or graded grid from a vector potential
   prescribed.py          axial_potential, electric_field_from_potential (fixed E for test particles)
   _types.py              BlockGrid, Bounds, typing aliases
   _method_checks.py      SymPy rules and convergence problems of the method cards (for the tests)
@@ -42,7 +43,7 @@ src/mpifield/
   tests/unit/            Field, weightings, edges, splines, clamped, density, evaluate, method cards
   tests/kernels/         catalog/Pyccel builds, CUDA emulated on the CPU, Metal, threaded and C scatters
   tests/parallel/        test_field_mpi.py: results independent of the number of ranks
-examples/                01-16 example scripts (rendered as docs pages), mpi/deposit_on_ranks.py
+examples/                01-17 example scripts (rendered as docs pages), mpi/deposit_on_ranks.py
 tutorials/               notebooks: getting_started, gather_and_scatter, mpi_and_halos, kernels
 docs/                    Astro/Starlight site; tools/examples.py renders examples/; hero.py; live demo
 scripts/check_pypi_dependencies.py   CI check that main pulls max-models deps from PyPI
@@ -67,6 +68,7 @@ edge kernels on a line of sorted nodes, their last arguments a `LineGrid.geometr
 | `Splines`, `splines(p, clamped=False)` | `splines.py` | One degree's de Rham set: `nodes`, `edges`, `faces` (3D), `cells`; `halo`, `require_edges()` | `SPLINES`, `CLAMPED_SPLINES` dicts for p = 1..3 |
 | `BlockGrid`, `Bounds` | `_types.py` | The grid of one stored block as kernels see it: `geometry = (*lower, *cell_size, *num_nodes, *periodic_code)`, `index` into `local_with_halos`, `clamped` | `BlockGrid.from_geometry` for plain arrays |
 | `LineGrid` | `line.py` | A line of sorted nodes with any spacing, bounded or periodic, for the `*_line_1d` kernels | `from_nodes`, `geometry`, `num_cells`, `num_nodes` |
+| `FaceField` | `faces.py` | The mean normal component of a field on every face, `num_nodes + (3,)`, with zero discrete divergence; plain arrays, no MPI | `from_vector_potential`, `component`, `centres`, `fluxes`, `divergence`, `lines` |
 | `bsplines` | `bsplines.py` | Module of clamped 1D spline FE tools (NumPy/SciPy sparse) | `clamped_knots`, `num_functions`, `evaluate`, `quadrature`, `mass_matrix`, `incidence` |
 | `KERNELS`, `metal_kernel` | `kernels/catalog.py` | Every kernel by name; the Metal version of one | |
 | `axial_potential`, `electric_field_from_potential` | `prescribed.py` | Piecewise-linear potential table along one axis; E = -grad(phi) as a `Field` | |
@@ -139,6 +141,7 @@ edge kernels on a line of sorted nodes, their last arguments a `LineGrid.geometr
   in `splines.py` (only 1-3 there).
 - Edge/Whitney and path deposit: `edges.py`, `kernels/whitney_cell*`, `kernels/spline_edges*`.
 - Lines with cells of different widths: `line.py`, `kernels/line_cell*`, `kernels/*_line_1d/`.
+- A divergence-free B from a vector potential: `faces.py`, `tests/unit/test_faces.py`.
 - Faces and cells (2-forms, top form): `splines.py` (`_faces`, `_cells`), `kernels/spline_forms.py`,
   `kernels/{gather,scatter}_forms_spline_*`.
 - Clamped knots / FEEC spaces: `bsplines.py`, `clamped_cell` in `kernels/spline_cell*.py`,

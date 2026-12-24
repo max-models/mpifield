@@ -291,6 +291,41 @@ def electric_field_problem() -> ConvergenceProblem:
     return ConvergenceProblem(error, steps=[1 / 16, 1 / 32, 1 / 64, 1 / 128])
 
 
+def face_field_problem() -> ConvergenceProblem:
+    """`FaceField` of ``A = (cos(2y + z), cos(2z + x), cos(2x + y))`` on graded cells.
+
+    The largest difference from B at the middles of the faces, all three components.
+    """
+    from mpifield.faces import FaceField
+
+    def potential(points: np.ndarray) -> np.ndarray:
+        x, y, z = points
+        return np.stack([np.cos(2 * y + z), np.cos(2 * z + x), np.cos(2 * x + y)])
+
+    def curl(points: np.ndarray) -> np.ndarray:
+        x, y, z = points
+        return np.stack(
+            [
+                -np.sin(2 * x + y) + 2 * np.sin(2 * z + x),
+                -np.sin(2 * y + z) + 2 * np.sin(2 * x + y),
+                -np.sin(2 * z + x) + 2 * np.sin(2 * y + z),
+            ]
+        )
+
+    def error(spacing: float) -> float:
+        s = np.linspace(0.0, 1.0, round(1.0 / spacing) + 1)
+        field = FaceField.from_vector_potential(potential, (s, s + 0.5 * s**2, s**1.5))
+        largest = 0.0
+        for normal in range(3):
+            centres = np.meshgrid(*field.centres(normal), indexing="ij")
+            exact = curl(np.stack(centres))[normal]
+            difference = np.abs(field.component(normal) - exact)
+            largest = max(largest, float(difference.max()))
+        return largest
+
+    return ConvergenceProblem(error, steps=[1 / 8, 1 / 16, 1 / 32])
+
+
 def axial_potential_rules() -> dict[str, Rule]:
     """`axial_potential` of the table ``(0, phi_0), (1, phi_1)`` along ``x``.
 
