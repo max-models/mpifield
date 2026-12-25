@@ -28,6 +28,14 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The `gather_patches_1d`, `gather_patches_2d` and `gather_patches_3d` kernels: the
+  transpose of `scatter_patches_*`, reading the same flat node fields at markers with the
+  same finest-lattice patch map and block metadata (C++, Pyccel, NumPy and CUDA, no Metal
+  yet). Periodic axes wrap as in the deposit kernels; every finite position is supported
+  (non-finite positions and markers outside or in a gap gather zero; another rank's cell
+  sets status), and the gather is the exact transpose of the deposit to round-off. The
+  patchwork fused marker gather uses them.
+
 - The `scatter_patches_1d`, `scatter_patches_2d` and `scatter_patches_3d` kernels: linear
   (cloud-in-cell) deposit into the flat node arrays of many patches at once, given the patch
   of every cell on the finest lattice (`-1` gap, `-2` another rank) and per-patch block
