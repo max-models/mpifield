@@ -43,16 +43,18 @@ src/mpifield/
   tests/unit/            Field, weightings, edges, splines, clamped, density, evaluate, method cards
   tests/kernels/         catalog/Pyccel builds, CUDA emulated on the CPU, Metal, threaded and C scatters
   tests/parallel/        test_field_mpi.py: results independent of the number of ranks
-examples/                01-17 example scripts (rendered as docs pages), mpi/deposit_on_ranks.py
+examples/                01-18 example scripts (rendered as docs pages), mpi/deposit_on_ranks.py
 tutorials/               notebooks: getting_started, gather_and_scatter, mpi_and_halos, kernels
 docs/                    Astro/Starlight site; tools/examples.py renders examples/; hero.py; live demo
 scripts/check_pypi_dependencies.py   CI check that main pulls max-models deps from PyPI
 ```
 
-Kernel folders (40 in the catalog, plus 2 host-only): `gather_/scatter_` x `linear_`,
+Kernel folders (43 in the catalog, plus 2 host-only): `gather_/scatter_` x `linear_`,
 `quadratic_`, `spline_` x `1d/2d/3d`; `gather_edges_{1,2,3}d`, `deposit_paths_{1,2,3}d`
 (Whitney); `gather_edges_spline_*`, `deposit_paths_spline_*` (degree 1-3 edges);
-`gather_forms_spline_*`, `scatter_forms_spline_*` (faces and cells); `*_line_1d` (node and
+`gather_forms_spline_*`, `scatter_forms_spline_*` (faces and cells); `scatter_patches_1d/2d/3d`
+(linear deposit into the flat node arrays of many patches from a finest-lattice patch map;
+C++, Pyccel, NumPy, CUDA); `*_line_1d` (node and
 edge kernels on a line of sorted nodes, their last arguments a `LineGrid.geometry`); and the host-only
 `scatter_rows_2d`, `scatter_rows_3d` (C, Pyccel, NumPy; not in the catalog).
 

@@ -28,6 +28,18 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The `scatter_patches_1d`, `scatter_patches_2d` and `scatter_patches_3d` kernels: linear
+  (cloud-in-cell) deposit into the flat node arrays of many patches at once, given the patch
+  of every cell on the finest lattice (`-1` gap, `-2` another rank) and per-patch block
+  metadata. C++ (OpenMP), Pyccel, NumPy and CUDA versions take the same arguments; positions
+  and values may be float32 or float64, the field is float64. Markers on a gap wall keep
+  their charge, non-finite positions and outside markers deposit nothing, and a marker in
+  another rank's cell sets a status flag. A position must be finite and within 1e300 cells
+  of the origin (larger finite positions deposit nothing); on a periodic axis it wraps with
+  the cell index limited from below too, so a negative subnormal stays at node 0. Exact
+  charge is kept to round-off. The patchwork fused patch deposit uses them; a refinement
+  ratio that is not a power of two falls back to patchwork's per-block kernels.
+
 - `FaceField.from_vector_potential`: a magnetic field on the faces of a 2D or 3D grid,
   uniform or graded, bounded or periodic, from the line integrals of its vector potential
   along the edges. Its discrete divergence is zero to round-off, which that of a field
